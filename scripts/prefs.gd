@@ -12,6 +12,7 @@ static var mouse := 1.0
 static var full := true
 static var dome := 4           # players in the dome, CPU players included
 static var voice := 1          # VoiceChat.OFF, OPEN or HOLD
+static var last_host := ""     # where the last game was, so it's tried first
 static var saving := true
 
 static func load_all() -> void:
@@ -24,6 +25,7 @@ static func load_all() -> void:
 	mouse = clampf(float(c.get_value("game", "mouse", 1.0)), 0.25, 3.0)
 	full = bool(c.get_value("game", "full", true))
 	dome = clampi(int(c.get_value("game", "dome", 4)), 2, 6)
+	last_host = str(c.get_value("game", "last_host", ""))
 	voice = clampi(int(c.get_value("game", "voice", 1 if OS.has_feature("android") else 2)), 0, 2)
 	if player_name == "":
 		player_name = surprise()
@@ -34,8 +36,8 @@ static func save() -> void:
 		return
 	var c := ConfigFile.new()
 	c.set_value("you", "name", player_name)
-	for k in ["ring", "smooth_turn", "comfort", "mouse", "full", "dome", "voice"]:
-		c.set_value("game", k, {"ring": ring, "smooth_turn": smooth_turn, "comfort": comfort, "mouse": mouse, "full": full, "dome": dome, "voice": voice}[k])
+	for k in ["ring", "smooth_turn", "comfort", "mouse", "full", "dome", "voice", "last_host"]:
+		c.set_value("game", k, {"ring": ring, "smooth_turn": smooth_turn, "comfort": comfort, "mouse": mouse, "full": full, "dome": dome, "voice": voice, "last_host": last_host}[k])
 	c.save(FILE)
 
 ## Off, open microphone, or (with a keyboard) hold V.

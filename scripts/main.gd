@@ -11,7 +11,7 @@ const HIDE_TIME := 15.0
 const SEEKER_BOT := -9
 const HOME := Vector3(-1.0, 0, 12.8)          # where you stand on the home screen
 const STAGE := Vector3(3.4, 0, 11.9)          # where the dinos show off
-const VERSION := "1.6"
+const VERSION := "1.7"
 const WITH_CONTROLS := ["home", "host", "wait", "joining", "rules", "pause"]      # screens with the controls card beside them
 
 var phase: int = Phase.LOBBY
@@ -33,6 +33,7 @@ var player: Player
 var menu: VRPanel
 var card: VRPanel
 var finder: Finder
+var updater: Updater
 var sfx: Sfx
 var jungle: Jungle
 var voice: VoiceChat
@@ -49,6 +50,13 @@ var last_beep := -1
 var hud_key := ""
 var list_key := ""
 var join_wait := 0.0
+var join_ip := ""
+var join_name := ""
+var join_tries := 0
+var join_seen := false         # the search had found it, so it does exist
+var join_note := ""
+var note_t := 0.0
+var let_in := false            # connected, but the host hasn't sent us the game yet
 var place_in := 0.0
 var args := {}
 var typed := ""
@@ -76,6 +84,10 @@ func _ready() -> void:
 	add_child(voice)
 	finder = Finder.new()
 	add_child(finder)
+	updater = Updater.new()
+	add_child(updater)
+	updater.changed.connect(_updater_news)
+	updater.tidy()
 	player = Player.new()
 	add_child(player)
 	menu = VRPanel.new(Vector2i(1000, 1000), 1.55)
@@ -89,8 +101,8 @@ func _ready() -> void:
 	multiplayer.peer_connected.connect(_peer_in)
 	multiplayer.peer_disconnected.connect(_peer_out)
 	multiplayer.connected_to_server.connect(_joined)
-	multiplayer.connection_failed.connect(func(): _leave("Couldn't connect. Are you on the same wifi?"))
-	multiplayer.server_disconnected.connect(func(): _leave("The host left the game."))
+	multiplayer.connection_failed.connect(_no_answer)
+	multiplayer.server_disconnected.connect(func(): _failed("That game is full, or the host closed it") if page == "joining" else _leave("The host left the game."))
 	_start_xr()
 	Screens.pc = not player.vr
 	player.testing = args.has("auto") or args.has("shots") or args.has("rules") or args.has("moves") or args.has("jumps") or args.has("abilities")
@@ -120,6 +132,10 @@ func _start_xr() -> void:
 
 func _is_host() -> bool:
 	return not online or multiplayer.is_server()
+
+## Out in the dome between rounds, with no menu open.
+func _roaming() -> bool:
+	return online and not _playing() and page == "" and player.dino != null
 
 func _playing() -> bool:
 	return phase == Phase.HIDE or phase == Phase.SEEK
@@ -300,19 +316,55 @@ func _host() -> void:
 	_push()
 	_go("host")
 
-func _join(ip: String) -> void:
+func _join(ip: String, tries := 2) -> void:
+	if ip != join_ip:
+		join_name = ""
+	join_ip = ip
+	join_tries = tries
+	join_seen = finder.found.has(ip)
+	join_name = finder.found[ip].room if join_seen else (join_name if join_name != "" else "Game at " + ip)
+	let_in = false
 	var p := ENetMultiplayerPeer.new()
 	if p.create_client(ip, PORT) != OK:
-		_leave("Couldn't connect.")
+		_failed("That code doesn't lead anywhere. Check it with the host")
 		return
 	finder.stop()
 	multiplayer.multiplayer_peer = p
 	online = true
-	join_wait = 8.0
+	join_wait = 6.0
 	_go("joining")
 
-func _joined() -> void:
+## The host didn't answer: try once more, then say what is likely wrong.
+func _no_answer() -> void:
+	if page != "joining" or not online:
+		return
+	if let_in:
+		_failed("That host has a different version. Everyone needs %s" % VERSION)
+	elif join_tries > 1:
+		var seen := join_seen
+		multiplayer.multiplayer_peer.close()
+		_join(join_ip, join_tries - 1)
+		join_seen = seen
+	elif join_seen:
+		_failed("Found the game but couldn't get in. If a PC is hosting, allow Dino Tag through its firewall")
+	else:
+		_failed("No answer from %s. Check the code, and that you're both on the same wifi" % join_ip)
+
+## Back to the list of games, with the reason showing.
+func _failed(why: String) -> void:
+	if args.has("log"):
+		print("[%d] join failed: %s" % [my_id, why])
 	join_wait = 0.0
+	_reset()
+	join_note = why
+	note_t = 12.0
+	_go("join")
+
+func _joined() -> void:
+	let_in = true
+	join_wait = 5.0
+	Prefs.last_host = join_ip
+	Prefs.save()
 	for d in dinos.values():
 		d.queue_free()
 	dinos.clear()
@@ -390,6 +442,10 @@ func _push() -> void:
 @rpc("authority", "call_local", "reliable")
 func _state(ph: int, ck: float, ro: Dictionary, se: Dictionary, st: Dictionary, win: String) -> void:
 	var was := phase
+	if _roaming():
+		for id in ro:
+			if id > 0 and not roster.has(id):
+				player.say("%s JOINED" % ro[id].name, Screens.LIME, 1.8)
 	phase = ph
 	clock = ck
 	roster = ro
@@ -400,6 +456,8 @@ func _state(ph: int, ck: float, ro: Dictionary, se: Dictionary, st: Dictionary, 
 	if page in ["wait", "host"] and phase == Phase.LOBBY:
 		_lobby()
 	if page == "joining" and player.dino:
+		join_wait = 0.0
+		let_in = false
 		if _playing():
 			_close_menu()
 			player.say("ROUND IN PROGRESS\nYOU SEEK!", Species.RED, 3.0)
@@ -415,7 +473,7 @@ func _phase_changed() -> void:
 	var seek := seekers.has(my_id)
 	match phase:
 		Phase.LOBBY:
-			if online and not _is_host():
+			if online and not _is_host() and page != "":      # leave explorers be
 				_go("wait")
 		Phase.HIDE:
 			_close_menu()
@@ -498,6 +556,16 @@ func _fx(id: int, kind: String, pos: Vector3) -> void:
 		sfx.voice(id, ["roar_raptor", "roar", "roar_ptera", "roar_rex"][n], pos + Vector3.UP * 1.5, 1.08, -2.0 if id == my_id else 3.0)
 		d.model.roar = 1.0
 		d.roar_on = 0.9
+		return
+	if kind == "practice":
+		var by := multiplayer.get_remote_sender_id()
+		sfx.at("tag", d.global_position, 1.15, 0.0)
+		d.model.roar = 0.6
+		if id == my_id and _roaming() and roster.has(by):
+			player.say("%s TAGGED YOU\n(PRACTICE)" % roster[by].name, Color("ffd23a"), 1.6)
+			player.buzz(0.6, 0.2)
+		if args.has("log"):
+			print("[%d] practice tag on %s, phase %s, seekers %d" % [my_id, roster[id].name if roster.has(id) else "?", Phase.keys()[phase], seekers.size()])
 		return
 	if kind.begins_with("prep_"):
 		d.model.prep = {"prep_takeoff": 0.24, "prep_charge": 0.3, "prep_lunge": 0.5, "prep_hold": 0.5}.get(kind, 0.12)
@@ -632,11 +700,12 @@ func _rams(me: Dino, d: Dino) -> bool:
 func _my_tag(me: Dino, delta: float) -> void:
 	tag_t -= delta
 	nag_t -= delta
-	if phase != Phase.SEEK or not me.seeker or me.frozen > 0.0 or me.shift_t > 0.0 or tag_t > 0.0 or player.autoplay:
+	var practice := _roaming()
+	if not practice and (phase != Phase.SEEK or not me.seeker) or me.frozen > 0.0 or me.shift_t > 0.0 or tag_t > 0.0 or player.autoplay:
 		return
 	var reach: float = me.info().reach
 	for d in dinos.values():
-		if d == me or d.seeker:
+		if d == me or (d.seeker and not practice):
 			continue
 		var hit := _rams(me, d)
 		if not player.vr:
@@ -646,6 +715,12 @@ func _my_tag(me: Dino, delta: float) -> void:
 				hit = true
 		if player.vr and me.species == Species.TRIKE and d.dist_to(player.cam.global_position + player.look() * 0.8) < 0.9:
 			hit = true     # horns count
+		if hit and practice and can_tag(me, d):       # counts for nothing, but both of you see it
+			tag_t = 1.2
+			player.say("PRACTICE TAG!\n%s" % (roster[d.pid].name if roster.has(d.pid) else d.info().name), Color("ffd23a"), 1.4)
+			player.buzz(0.8, 0.2)
+			_fx.rpc(d.pid, "practice", d.global_position)
+			return
 		if hit and can_tag(me, d):
 			tag_t = 0.25
 			_try_tag.rpc_id(1, d.pid)
@@ -730,7 +805,7 @@ func _process(delta: float) -> void:
 	if join_wait > 0.0:
 		join_wait -= delta
 		if join_wait <= 0.0:
-			_leave("No answer from that game. Are you on the same wifi?")
+			_no_answer()
 			return
 	finder.count = _people()
 	if _is_host():
@@ -823,7 +898,17 @@ func _hud() -> void:
 		ready_ = "%s IN %d" % [d.info().move, ceil(d.cooldown)]
 	player.watch.text = "%s\n%s" % [d.info().name, ready_]
 	player.watch.modulate = d.color.lightened(0.5) if d.in_round else Color.WHITE
-	player.hud.visible = _playing()
+	player.hud.visible = _playing() or _roaming()
+	if _roaming():
+		var back := "MENU BUTTON" if player.vr else "ESC"
+		var n := _people() - 1
+		var wait := ("%d %s here   |   %s to start the round" % [n, "friend" if n == 1 else "friends", back]) if _is_host() else "Waiting for %s to start   |   %s: menu" % [roster[1].name if roster.has(1) else "the host", back]
+		var tip: String = "Tags are just practice" if player.vr else "%s: %s   |   Tags are just practice" % [d.info().name, ready_]
+		var din := 0 if d.noise < 0.02 else clampi(ceili(d.noise * 5.5), 1, 5)
+		var k := str(wait, tip, din)
+		if k != hud_key:
+			hud_key = k
+			Screens.roam(player.hud, wait, tip, din)
 	if not _playing():
 		return
 	var s := int(ceil(clock))
@@ -847,21 +932,26 @@ func _hud() -> void:
 func _go(to: String, note := "") -> void:
 	page = to
 	var tip := note
-	if to == "name":
+	if to in ["name", "code"] and note == "":
 		typed = ""
 	match to:
 		"name": Screens.typing(menu, typed)
 		"options": Screens.options(menu)
-		"home": Screens.home(menu, Prefs.player_name, tip, VERSION)
+		"home":
+			updater.check(VERSION)
+			Screens.home(menu, Prefs.player_name, tip, VERSION, updater.version)
+		"update": _update_page()
 		"solo":
 			Screens.menu(menu, "PLAY SOLO", [["solo_hide", "HIDE"], ["solo_seek", "SEEK"], ["solo_size", "PLAYERS: %d" % Prefs.dome], ["home", "BACK"]], tip, "You and %d CPU %s. If you hide, one more CPU seeks" % [Prefs.dome - 1, "dino" if Prefs.dome == 2 else "dinos"])
 		"rules": Screens.rules(menu)
 		"host", "wait": _lobby(tip)
-		"join", "joining":
-			if to == "join":
+		"join":
+			if finder.udp == null or finder.hosting:
 				finder.start_search()
-				list_key = ""
-			Screens.menu(menu, "LOOKING..." if to == "join" else "JOINING...", [["leave", "BACK"]], "Someone needs to choose HOST GAME first", "Looking for games on this wifi" if to == "join" else "")
+			list_key = ""
+			_list_games()
+		"code": Screens.code(menu, typed, tip)
+		"joining": Screens.connecting(menu, join_name, "Trying again..." if join_tries < 2 else "This takes a few seconds")
 		"pause":
 			Screens.menu(menu, "MENU", [["close", "BACK TO GAME"]] + ([["voice", "TEAM VOICE: " + Prefs.voice_name()]] if online else []) + [["leave", "LEAVE GAME"]], "The round keeps going while this is open")
 		"results":
@@ -872,11 +962,21 @@ func _go(to: String, note := "") -> void:
 				var st: Dictionary = stats[id]
 				var did := "First seeker" if st.first else ("Never found!" if not seekers.has(id) else "Hid for %d:%02d" % [int(st.hid) / 60, int(st.hid) % 60])
 				rows.append({"name": roster[id].name, "did": did, "caught": st.caught, "wins": st.wins, "col": Species.RED if seekers.has(id) else Species.GREEN, "me": id == my_id})
-			Screens.results(menu, winner, rows, _is_host())
+			Screens.results(menu, winner, rows, _is_host(), online)
 	player.menu_open = true
 	menu.visible = false
 	card.visible = false
 	place_in = 0.12 if not player.vr or player.calibrated >= 1.0 else 1.3
+
+func _update_page() -> void:
+	var step: String = {Updater.LOADING: "load", Updater.PROVING: "check", Updater.READY: "ready", Updater.FAILED: "failed"}.get(updater.state, "ask")
+	Screens.update(menu, VERSION, updater.version, step, 1.0 if step == "check" else updater.part, ceili(updater.size / 1048576.0), updater.why)
+
+func _updater_news() -> void:
+	if page == "update":
+		_update_page()
+	elif page == "home" and updater.offered():
+		Screens.home(menu, Prefs.player_name, "", VERSION, updater.version)
 
 func _home_yaw() -> float:
 	var f := (STAGE - HOME).normalized().rotated(Vector3.UP, 0.75 if player.vr else 0.36)       # the dino stands to the right of the menu
@@ -888,12 +988,12 @@ func _lobby(note := "") -> void:
 		if dinos.has(id):
 			rows.append({"name": roster[id].name, "sp": dinos[id].species, "tag": "CPU" if id < 0 else ("You" if id == my_id else ("Host" if id == 1 else "Ready")), "me": id == my_id, "cpu": id < 0, "talk": voice.sending if id == my_id else voice.talking(id)})
 	var cpu := roster.has(SEEKER_BOT)
-	var key := str(rows, cpu, note, page, voice.status())
+	var key := str(rows, cpu, note, page, voice.status(), Finder.code(), finder.listening, Time.get_ticks_msec() - finder.odd_version < 8000)
 	if key == lobby_key and menu.visible:
 		return
 	lobby_key = key
 	var hosts_room: String = room if _is_host() else str(roster[1].name) + "'S GAME"
-	Screens.lobby(menu, hosts_room, rows, _is_host(), cpu, MAX_PLAYERS, note if note != "" else ("The CPU seeker is one extra, so all of you can hide" if cpu else "One of you seeks first, and you take turns"), voice.status())
+	Screens.lobby(menu, hosts_room, rows, _is_host(), cpu, MAX_PLAYERS, note if note != "" else ("The CPU seeker is one extra, so all of you can hide" if cpu else "One of you seeks first, and you take turns"), voice.status(), Finder.code(), "A device nearby has a different version. Everyone needs %s" % VERSION if Time.get_ticks_msec() - finder.odd_version < 8000 else ("Friends may need this code to join:  " + Finder.code() if not finder.listening and Finder.code() != "" else ""))
 
 func _type(ch: String) -> void:
 	if ch == "<":
@@ -903,9 +1003,20 @@ func _type(ch: String) -> void:
 	Screens.typing(menu, typed)
 
 func _input(e: InputEvent) -> void:       # a real keyboard works on the name screen too
-	if page != "name" or not (e is InputEventKey) or not e.pressed:
+	if not page in ["name", "code"] or not (e is InputEventKey) or not e.pressed:
 		return
 	get_viewport().set_input_as_handled()
+	if page == "code":
+		var k := char(e.unicode) if e.unicode > 0 else ""
+		if e.keycode == KEY_BACKSPACE:
+			_press("num:<")
+		elif e.keycode in [KEY_ENTER, KEY_KP_ENTER]:
+			_press("code_go")
+		elif e.keycode == KEY_ESCAPE:
+			_go("join")
+		elif k != "" and k in "0123456789.":
+			_press("num:" + k)
+		return
 	if e.keycode == KEY_BACKSPACE:
 		_type("<")
 	elif e.keycode in [KEY_ENTER, KEY_KP_ENTER]:
@@ -919,7 +1030,7 @@ func _input(e: InputEvent) -> void:       # a real keyboard works on the name sc
 
 ## The home screen's dinos take turns on the path.
 func _show_off(delta: float) -> void:
-	var on := page in ["home", "solo", "options", "name", "join"] and not online and not args.has("auto")
+	var on := page in ["home", "solo", "options", "name", "join", "code"] and not online and not args.has("auto")
 	if not on:
 		if stage_dino:
 			stage_dino.queue_free()
@@ -1005,11 +1116,41 @@ func _press(id: String) -> void:
 	if id.begins_with("key:"):
 		_type(id.trim_prefix("key:"))
 		return
+	if id.begins_with("num:"):
+		var k := id.trim_prefix("num:")
+		typed = typed.left(-1) if k == "<" else (typed + k).left(15)
+		Screens.code(menu, typed, "")
+		return
 	if id.begins_with("ip:"):
 		_join(id.trim_prefix("ip:"))
 		return
 	match id:
 		"solo", "home", "join", "rules", "options": _go(id)
+		"code": _go("code")
+		"code_go":
+			var m := Finder.mine()
+			var ip := Finder.address(typed, "" if m.is_empty() else m[0])
+			if ip == "":
+				_go("code", "That's two numbers with a dot, like 4.37")
+			else:
+				_join(ip)
+		"refresh":
+			finder.start_search()
+			join_note = "Searching again from the start"
+			note_t = 2.5
+			_list_games()
+		"cancel":
+			_reset()
+			_go("join")
+		"update":
+			finder.stop()
+			_go("update")
+		"update_go": updater.download()
+		"update_in": updater.install()
+		"update_page": OS.shell_open(Updater.PAGE)
+		"update_no":
+			updater.cancel()
+			_go("home")
 		"name":
 			name_back = page
 			_go("name")
@@ -1048,6 +1189,10 @@ func _press(id: String) -> void:
 		"start": _begin()
 		"again": _again.rpc_id(1)
 		"close": _close_menu()
+		"explore":
+			_close_menu()
+			player.say("EXPLORE!", Screens.LIME, 1.8)
+			player.show_picker()
 		"leave": _leave()
 		"settings":
 			if online:
@@ -1081,6 +1226,15 @@ func _menu_tick(delta: float) -> void:
 		place_in -= minf(delta, 0.02)      # count frames, not loading hiccups
 		if place_in <= 0.0 and player.menu_open:
 			_place_menu()
+	if note_t > 0.0:
+		note_t -= delta
+		if note_t <= 0.0:
+			join_note = ""
+	if page in ["host", "wait"]:
+		refresh_t -= delta
+		if refresh_t <= 0.0:
+			refresh_t = 1.0
+			_lobby()
 	if page == "join":
 		refresh_t -= delta
 		if refresh_t <= 0.0:
@@ -1106,22 +1260,34 @@ func _menu_tick(delta: float) -> void:
 func _list_games() -> void:
 	if args.has("find") and not finder.found.is_empty() and finder.found.values()[0].count >= MAX_PLAYERS:
 		print("found a full game")
-	elif args.has("find") and not finder.found.is_empty():
+	elif args.has("find") and not finder.found.is_empty() and finder.found.values()[0].proto == Finder.PROTO:
 		print("found ", finder.found.values()[0].room)
 		_join(finder.found.keys()[0])
 		return
-	var items := []
+	var games := []
 	var rooms := {}
 	for ip in finder.found:
 		var g: Dictionary = finder.found[ip]
-		if not rooms.has(g.id) and items.size() < 4:
-			rooms[g.id] = true
-			var full: bool = g.count >= MAX_PLAYERS
-			items.append(["full" if full else "ip:" + ip, "%s  (%s)" % [g.room, "FULL" if full else "%d/%d" % [g.count, MAX_PLAYERS]]])
-	items.append(["leave", "BACK"])
-	if str(items) != list_key:
-		list_key = str(items)
-		Screens.menu(menu, "PICK A GAME" if items.size() > 1 else "LOOKING...", items, "Someone needs to choose HOST GAME first" if items.size() == 1 else "", "Looking for games on this wifi")
+		if rooms.has(g.id):
+			continue
+		rooms[g.id] = true
+		if g.proto > Finder.PROTO and updater.offered():
+			games.append({"id": "update", "ok": true, "text": "%s: update to join" % g.room})
+		elif g.proto != Finder.PROTO:
+			games.append({"id": "", "ok": false, "text": "%s: %s" % [g.room, "host needs to update to " + VERSION if g.proto < Finder.PROTO else "you need to update"]})
+		elif g.count >= MAX_PLAYERS:
+			games.append({"id": "", "ok": false, "text": "%s: full" % g.room})
+		else:
+			games.push_front({"id": "ip:" + ip, "ok": true, "text": "%s  (%d/%d)" % [g.room, g.count, MAX_PLAYERS]})
+	var m := Finder.mine()
+	var me := "" if m.is_empty() else m[0]
+	var slow := finder.searched > 8.0
+	var key := str(games, join_note, slow, me)
+	if key != list_key:
+		list_key = key
+		Screens.join(menu, games, join_note, slow, me, VERSION)
+		if args.has("log"):
+			print("LIST ", games.map(func(x): return x.text))
 
 # ---------------------------------------------------------------- testing: godot --path . -- --shots=folder | --host --auto --log ...
 
@@ -1140,6 +1306,16 @@ func _test_args() -> void:
 			get_tree().create_timer(float(args.start)).timeout.connect(_begin)
 	elif args.has("find"):
 		_go("join")
+	elif args.has("code"):
+		_go("code")
+		typed = args.code
+		_press("code_go")
+	elif args.has("updatetest"):
+		_update_test()
+	elif args.has("roamtest"):
+		_roam_test()
+	elif args.has("nettest"):
+		_net_test()
 	elif args.has("join"):
 		_join(args.join)
 	elif args.has("solo"):
@@ -1215,7 +1391,7 @@ func _shots() -> void:
 	await get_tree().create_timer(0.3).timeout
 	await _snap(dir + "/vrcard.png")
 	Screens.controls(card, player.vr)
-	for pg in ["home", "name", "options", "solo", "host"]:
+	for pg in ["home", "name", "options", "solo", "join", "code", "host"]:
 		if pg == "host":
 			_host()
 			_add(7, "MIGHTY HORN")
@@ -1227,11 +1403,31 @@ func _shots() -> void:
 		_go(pg)
 		await get_tree().create_timer(0.5).timeout
 		await _snap(dir + "/" + pg + ".png")
+		if pg == "home":
+			updater.version = "1.8"
+			updater.size = 153674984
+			_updater_news()
+			await _snap(dir + "/home_new.png")
+			for st in [Updater.IDLE, Updater.LOADING, Updater.READY, Updater.FAILED]:
+				updater.state = st
+				updater.part = 0.43
+				updater.why = "The download stopped. Check your internet and try again"
+				_go("update")
+				await get_tree().create_timer(0.4).timeout
+				await _snap(dir + "/update%d.png" % st)
+			updater.state = Updater.IDLE
+		if pg == "join":
+			finder.found["192.168.4.20"] = {"room": "RUBY'S GAME", "count": 2, "id": "a", "proto": 4, "seen": Time.get_ticks_msec()}
+			finder.found["192.168.4.21"] = {"room": "MIGHTY REX'S GAME", "count": 1, "id": "b", "proto": 3, "seen": Time.get_ticks_msec()}
+			_list_games()
+			await _snap(dir + "/join2.png")
+			finder.stop()
 	_leave()
 	player.vr = true            # how the headset lays it out
 	Screens.pc = false
 	player.rotation.y = _home_yaw()
 	Screens.controls(card, true)
+	updater.version = ""
 	for pg in ["home", "options", "host"]:
 		if pg == "host":
 			_host()
@@ -1772,4 +1968,122 @@ func _voice_test() -> void:
 	var opened := out.size() - n0 - closed
 	print("VOICETEST hold V: %d pieces with it up, %d with it down" % [closed, opened])
 	print("VOICETEST ", "PASS" if snr > 25.0 and quiet_sent == 0 and speech_sent > secs * 25 * 0.7 and closed == 0 and opened >= 24 else "FAIL")
+	get_tree().quit()
+
+## Checks address and code handling, which can't be tried for real with one computer.
+func _net_test() -> void:
+	var ok := true
+	var n := Finder.neighbours("192.168.6.20")
+	for c in [["own block comes first", n[0] == "192.168.6.1"], ["covers a mesh network", "192.168.4.1" in n and "192.168.7.254" in n and n.size() == 1016],
+			["doesn't stray", not "192.168.8.1" in n], ["wifi before other networks", Finder.sort_mine(["127.0.0.1", "fe80::1", "10.8.0.2", "169.254.1.1", "192.168.1.5"]) == PackedStringArray(["192.168.1.5", "10.8.0.2"])],
+			["short code", Finder.address("4.37", "192.168.6.20") == "192.168.4.37"], ["whole address", Finder.address("10.0.0.7", "192.168.6.20") == "10.0.0.7"],
+			["nonsense refused", Finder.address("4", "192.168.6.20") == "" and Finder.address("4.999", "192.168.6.20") == "" and Finder.address("4..1", "192.168.6.20") == "" and Finder.address("", "") == ""]]:
+		ok = ok and c[1]
+		print("NET %s: %s" % [c[0], "ok" if c[1] else "WRONG"])
+	print("NET ", "PASS" if ok else "FAIL")
+	get_tree().quit()
+
+## Joins a game, explores while waiting, tags everyone for practice, then waits for the round to pull it back in.
+func _roam_test() -> void:
+	while page != "wait" and page != "host":
+		if page != "joining" and not online:
+			if args.has("roamhost"):
+				_press("host")
+			elif page != "join":
+				_go("join")
+			elif not finder.found.is_empty():
+				_join(finder.found.keys()[0])
+		await get_tree().create_timer(0.3).timeout
+	await get_tree().create_timer(3.0).timeout
+	if args.has("roamshots"):
+		await _snap(args.roamshots + "/wait.png")
+	_press("explore")
+	var from := player.dino.global_position
+	player.dino.wish = Vector3.ZERO
+	print("ROAM exploring=%s menu=%s" % [_roaming(), menu.visible])
+	var me := player.dino
+	for down in [true, false]:       # really hold W, so this goes through the same code as a player
+		var k := InputEventKey.new()
+		k.physical_keycode = KEY_W
+		k.keycode = KEY_W
+		k.pressed = down
+		Input.parse_input_event(k)
+		await get_tree().create_timer(1.2).timeout
+	if args.has("roamshots"):
+		await _snap(args.roamshots + "/roam.png")
+	print("ROAM moved %.1f m, hud=%s" % [me.global_position.distance_to(from), player.hud.visible])
+	for id in dinos.keys():
+		if id == my_id or not dinos.has(id):
+			continue
+		me.set_species(Species.PTERA if dinos[id].flyer() else Species.REX)
+		await get_tree().create_timer(0.8).timeout
+		tag_t = 0.0
+		me.velocity = Vector3.ZERO
+		me.global_position = dinos[id].global_position + Vector3(0.5, 0.05, 0)
+		player.lunge = 0.3
+		await get_tree().create_timer(0.7).timeout
+	print("ROAM done seekers=%d phase=%s" % [seekers.size(), Phase.keys()[phase]])
+	if _is_host():
+		_toggle_menu()
+		await get_tree().create_timer(0.6).timeout
+		print("ROAM menu back: page=%s visible=%s" % [page, menu.visible])
+		await get_tree().create_timer(3.0).timeout
+		_press("start")
+	while phase != Phase.HIDE:
+		await get_tree().process_frame
+	await get_tree().create_timer(0.5).timeout
+	if args.has("roamshots"):
+		_go("results")
+		await get_tree().create_timer(0.6).timeout
+		await _snap(args.roamshots + "/results_wifi.png")
+		_close_menu()
+	print("ROAM round began: page='%s' menu=%s exploring=%s" % [page, menu.visible, _roaming()])
+
+## --updatetest=folder checks updates against tools/fake_github.py, and once against the real page.
+func _update_test() -> void:
+	var dir: String = args.updatetest
+	var ok := true
+	var say := func(what: String, good: bool):
+		ok = ok and good
+		print("UPDATE %s: %s" % [what, "ok" if good else "WRONG"])
+	say.call("version order", Updater.newer("v1.10", "1.9") and Updater.newer("2.0", "1.9.9") and not Updater.newer("v1.7", "1.7") and not Updater.newer("1.6", "1.7"))
+	for t in ["good", "damaged", "cut", "old", "elsewhere", "nosum", "junk", "gone"]:
+		var u := Updater.new()
+		add_child(u)
+		u.api = "http://127.0.0.1:47799/%s" % t
+		u.files = "http://127.0.0.1:47799/files/"
+		await u.check("1.7", true)
+		if t in ["good", "damaged", "cut"]:
+			var to: String = dir + "/" + t + ".part"
+			await u.download(to)
+			say.call(t, u.offered() and u.state == (Updater.READY if t == "good" else Updater.FAILED) and FileAccess.file_exists(to) == (t == "good"))
+			if t == "good":
+				var exe: String = dir + "/My Game.exe"
+				var f := FileAccess.open(exe, FileAccess.WRITE)
+				f.store_string("old game")
+				f.close()
+				say.call("swapped in", Updater.swap(exe, to) and FileAccess.get_file_as_bytes(exe).size() == 5000000 and FileAccess.get_file_as_string(exe + ".old") == "old game")
+				say.call("put back if it fails", not Updater.swap(exe, dir + "/missing.part") and FileAccess.get_file_as_bytes(exe).size() == 5000000)
+		else:
+			say.call(t + " ignored", not u.offered() and u.state == Updater.IDLE)
+		u.queue_free()
+	var c := Updater.new()
+	add_child(c)
+	c.api = "http://127.0.0.1:47799/slow"
+	c.files = "http://127.0.0.1:47799/files/"
+	await c.check("1.7", true)
+	c.download(dir + "/slow.part")
+	await get_tree().create_timer(1.0).timeout
+	var had := c.part
+	c.cancel()
+	await get_tree().create_timer(0.5).timeout
+	say.call("cancel (at %d%%)" % int(had * 100), had > 0.0 and had < 1.0 and not FileAccess.file_exists(dir + "/slow.part") and c.state == Updater.IDLE)
+	var live := Updater.new()
+	add_child(live)
+	live.asset = "DinoTag.apk"
+	await live.check("1.0", true)
+	say.call("real GitHub offers %s" % live.version, live.offered())
+	await live.download(dir + "/live.part")
+	say.call("real download matches", live.state == Updater.READY)
+	print("UPDATE ", "PASS" if ok else "FAIL")
 	get_tree().quit()

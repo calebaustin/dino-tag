@@ -21,6 +21,7 @@ Windows may say the app is from an unknown publisher: choose **More info**, then
 2. Everyone needs the same version of the game.
 3. Pick your name on the home screen.
 4. One person chooses **Host game**. Everyone else chooses **Join game** and picks the room.
+5. While you wait for the host, choose **Explore the dome** to try the dinos and their moves. Tags there are just practice.
 5. The host picks how many players are in the dome, from 2 to 6. CPU dinos fill the places people don't, and step aside when a friend joins. The CPU seeker is one extra, so everyone can hide.
 
 ## Rules
@@ -31,6 +32,17 @@ Windows may say the app is from an unknown publisher: choose **More info**, then
 - **Listen.** A ring around your view shows where nearby dinos are making noise. Running is loud. Move slowly and you're nearly silent. Changing dino sets off a roar or screech, so do it before a seeker is near.
 
 ![A red seeker behind a green hider](docs/dinos.jpg)
+
+## Can't find the game?
+- Press **Refresh** on the join screen, and check that everyone has the same version (it's on the home screen).
+- Press **Enter code** and type the code from the bottom of the host's lobby, such as `4.37`.
+- Use the same wifi, not a guest network. Some routers have a setting called "client isolation" or "AP isolation" that keeps devices apart. Turn it off.
+- If a Windows PC is hosting, allow Dino Tag through its firewall on **private networks**.
+
+## Updates
+From 1.7, the home screen shows an **Update** button when there's a newer version here. The game checks this page when it opens, and only downloads if you say so.
+- **Windows:** the game replaces itself and reopens.
+- **Quest:** the headset asks before installing, and may first ask you to allow installs from Dino Tag. If your headset blocks it, install the new `DinoTag.apk` the way you did the first time.
 
 ## Talk to your team
 - During a round only your own side hears you, so hiders can plan in secret. Get caught and you switch to the seekers' channel. In the lobby and on the score screen everyone hears everyone.

@@ -5,7 +5,7 @@ const LIME := Color("a6e04a")
 static var pc := false         # mouse and keyboard wording
 const SOFT := Color("cfdccf")
 
-static func home(p: VRPanel, who: String, note: String, version: String) -> void:
+static func home(p: VRPanel, who: String, note: String, version: String, fresh := "") -> void:
 	p.clear()
 	p.card(Rect2(8, 270, 984, 722))
 	p.picture("res://assets/logo.png", Rect2(200, 4, 600, 494))
@@ -18,11 +18,43 @@ static func home(p: VRPanel, who: String, note: String, version: String) -> void
 	var w := (880.0 - 20.0 * (row.size() - 1)) / row.size()
 	for i in row.size():
 		p.button(row[i][0], row[i][1], Rect2(60 + i * (w + 20), 738, w, 92), false, 32 if pc else 38)
-	p.text(note if note != "" else "Everyone needs to be on the same wifi", Rect2(60, 846, 880, 84), 30, Color("ffd23a") if note != "" else SOFT)
+	if fresh != "" and note == "":
+		p.button("update", "NEW VERSION %s:  UPDATE" % fresh, Rect2(170, 848, 660, 82), true, 34)
+	else:
+		p.text(note if note != "" else "Everyone needs to be on the same wifi", Rect2(60, 846, 880, 84), 30, Color("ffd23a") if note != "" else SOFT)
 	p.text("v" + version, Rect2(800, 936, 150, 40), 22, Color("7f927f"), HORIZONTAL_ALIGNMENT_RIGHT)
 
+## Getting a new version. step: "ask", "load", "check", "ready" or "failed".
+static func update(p: VRPanel, now: String, fresh: String, step: String, part: float, megabytes: int, why: String) -> void:
+	p.clear()
+	p.card(Rect2(8, 160, 984, 680))
+	p.text({"ask": "UPDATE DINO TAG", "load": "DOWNLOADING...", "check": "CHECKING IT...", "ready": "READY!", "failed": "UPDATE DIDN'T WORK"}[step], Rect2(40, 184, 920, 100), 70, LIME, HORIZONTAL_ALIGNMENT_CENTER, true)
+	p.text("You have %s.  New version: %s" % [now, fresh], Rect2(60, 286, 880, 56), 34, Color.WHITE)
+	var t := ""
+	match step:
+		"ask": t = "It's a %d MB download from GitHub.\nEveryone who plays together should update" % megabytes
+		"ready": t = "The game will close and open again" if pc else "Your headset will ask before installing. If it says this isn't allowed, turn on the setting it shows, then press INSTALL again"
+		"failed": t = why
+	if step in ["load", "check"]:
+		p.card(Rect2(100, 400, 800, 60), Color(0, 0, 0, 0.5), LIME, 3)
+		if part > 0.02:
+			var b := p.card(Rect2(108, 408, 784 * part, 44), LIME, LIME, 0)
+			b.add_theme_stylebox_override("panel", VRPanel.box(LIME, 12))
+		p.text("%d%% of %d MB" % [int(part * 100), megabytes], Rect2(100, 474, 800, 50), 32, SOFT)
+	else:
+		p.text(t, Rect2(90, 366, 820, 150), 31, Color("ffd23a") if step == "failed" else SOFT)
+	if step == "ask" or step == "failed":
+		p.button("update_go", "DOWNLOAD" if step == "ask" else "TRY AGAIN", Rect2(150, 540, 700, 110), true)
+	elif step == "ready":
+		p.button("update_in", "INSTALL", Rect2(150, 540, 700, 110), true)
+	if step in ["ready", "failed"]:
+		p.button("update_page", "OPEN GITHUB PAGE", Rect2(150, 668, 340, 92), false, 28)
+		p.button("update_no", "LATER", Rect2(510, 668, 340, 92), false, 36)
+	else:
+		p.button("update_no", "LATER" if step == "ask" else "CANCEL", Rect2(150, 668, 700, 92), false, 38)
+
 ## The waiting room. rows: {name, sp, tag, me, cpu} for each player.
-static func lobby(p: VRPanel, room: String, rows: Array, host: bool, cpu: bool, most: int, note: String, voice: String) -> void:
+static func lobby(p: VRPanel, room: String, rows: Array, host: bool, cpu: bool, most: int, note: String, voice: String, code: String, warn: String) -> void:
 	p.clear()
 	p.card(Rect2(8, 8, 984, 984))
 	p.text(room, Rect2(40, 28, 920, 84), 58, LIME, HORIZONTAL_ALIGNMENT_CENTER, true)
@@ -50,14 +82,64 @@ static func lobby(p: VRPanel, room: String, rows: Array, host: bool, cpu: bool, 
 		p.button("more", "+", Rect2(858, 492, 92, 84), false, 48)
 		p.text(note, Rect2(60, 580, 880, 76), 28, SOFT)
 		p.button("start", "START ROUND", Rect2(50, 664, 900, 124), true, 52)
-		p.button("close", "LOOK AROUND", Rect2(50, 808, 440, 88), false, 34)
+		p.button("explore", "EXPLORE", Rect2(50, 808, 440, 88), false, 34)
 		p.button("leave", "CLOSE GAME", Rect2(510, 808, 440, 88), false, 34)
-		p.text("Friends on this wifi choose JOIN GAME", Rect2(60, 906, 880, 60), 26, SOFT)
+		p.text(warn if warn != "" else ("Friends choose JOIN GAME. Not listed? Use code  %s" % code if code != "" else "This device isn't on wifi, so friends can't join"), Rect2(50, 900, 900, 76), 28, Color("ffd23a"))
 	else:
-		p.text("Waiting for the host to start", Rect2(60, 500, 880, 70), 36, Color("ffd23a"))
-		p.text(("The CPU seeks first, so all of you can hide" if cpu else "One of you seeks first") + ". Pick your dino while you wait!", Rect2(60, 574, 880, 80), 28, SOFT)
-		p.button("close", "LOOK AROUND", Rect2(150, 690, 700, 110), true)
+		p.text("Waiting for the host to start", Rect2(60, 494, 880, 60), 36, Color("ffd23a"))
+		p.text(("The CPU seeks first, so all of you can hide" if cpu else "One of you seeks first") + ".\nTry the dinos, moves and practice tags until then", Rect2(60, 556, 880, 90), 28, SOFT)
+		p.button("explore", "EXPLORE THE DOME", Rect2(100, 672, 800, 124), true, 50)
 		p.button("leave", "LEAVE", Rect2(150, 820, 700, 90))
+
+## Looking for games. games: [{id, text, ok}]; an id of "" can't be picked.
+static func join(p: VRPanel, games: Array, note: String, slow: bool, me: String, version: String) -> void:
+	p.clear()
+	p.card(Rect2(8, 8, 984, 984))
+	p.text("PICK A GAME" if not games.is_empty() else "LOOKING...", Rect2(40, 28, 920, 96), 76, LIME, HORIZONTAL_ALIGNMENT_CENTER, true)
+	p.text(note if note != "" else ("Searching this wifi for games" if me != "" else "This device isn't on wifi. Connect it, then refresh"), Rect2(60, 124, 880, 84), 29, Color("ffd23a") if note != "" or me == "" else SOFT)
+	var y := 216.0
+	for i in mini(games.size(), 4):
+		var g: Dictionary = games[i]
+		if g.ok:
+			p.button(g.id, g.text, Rect2(60, y, 880, 100), i == 0, 40)
+		else:
+			p.card(Rect2(60, y, 880, 100), Color(0, 0, 0, 0.25), Color("51645a"), 3)
+			p.text(g.text, Rect2(80, y, 840, 100), 32, Color("ffb03a"))
+		y += 112
+	if games.is_empty():
+		p.card(Rect2(60, 216, 880, 440), Color(1, 1, 1, 0.05), LIME, 0)
+		p.text("Can't see your friend's game?" if slow else "While you wait, check that:", Rect2(90, 230, 820, 56), 36, LIME, HORIZONTAL_ALIGNMENT_LEFT, true)
+		var yy := 292.0
+		for t in ["The host chose HOST GAME and is still in the lobby", "Everyone has version %s (see the home screen)" % version, "Everyone is on the same wifi, and not guest wifi", "If a PC is hosting, its firewall allows Dino Tag", "The host's headset is on and awake"]:
+			p.text("•", Rect2(92, yy, 30, 66), 34, Color("ffb03a"))
+			p.text(t, Rect2(128, yy, 790, 66), 29, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
+			yy += 70
+	p.button("refresh", "REFRESH", Rect2(60, 684, 430, 104), games.is_empty() and not slow, 42)
+	p.button("code", "ENTER CODE", Rect2(510, 684, 430, 104), games.is_empty() and slow, 42)
+	p.button("leave", "BACK", Rect2(60, 808, 880, 88), false, 36)
+	p.text("The code is at the bottom of the host's lobby      v%s%s" % [version, "      This device: " + me if me != "" else ""], Rect2(40, 906, 920, 66), 24, SOFT)
+
+static func connecting(p: VRPanel, to: String, note: String) -> void:
+	p.clear()
+	p.card(Rect2(8, 260, 984, 470))
+	p.text("JOINING...", Rect2(40, 290, 920, 100), 76, LIME, HORIZONTAL_ALIGNMENT_CENTER, true)
+	p.text(to, Rect2(60, 392, 880, 60), 38, Color.WHITE)
+	p.text(note, Rect2(60, 456, 880, 60), 28, SOFT)
+	p.button("cancel", "CANCEL", Rect2(220, 570, 560, 100), false)
+
+## Typing the host's code. Works with the lasers, or the number keys on a keyboard.
+static func code(p: VRPanel, now: String, note: String) -> void:
+	p.clear()
+	p.card(Rect2(150, 60, 700, 890))
+	p.text("GAME CODE", Rect2(170, 76, 660, 78), 58, LIME, HORIZONTAL_ALIGNMENT_CENTER, true)
+	p.text(note if note != "" else "It's at the bottom of the host's lobby", Rect2(180, 152, 640, 62), 26, Color("ffd23a") if note != "" else SOFT)
+	p.card(Rect2(230, 222, 540, 100), Color(0, 0, 0, 0.45), Color("ffd23a"), 4)
+	p.text(now + "_", Rect2(230, 222, 540, 100), 56, Color("ffd23a"), HORIZONTAL_ALIGNMENT_CENTER, true)
+	for i in 12:
+		var k: String = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "<"][i]
+		p.button("num:" + k, "DEL" if k == "<" else k, Rect2(230 + (i % 3) * 184, 344 + (i / 3) * 106, 172, 96), false, 44)
+	p.button("code_go", "JOIN", Rect2(510, 786, 260, 110), true, 44)
+	p.button("join", "BACK", Rect2(230, 786, 260, 110), false, 38)
 
 static func options(p: VRPanel) -> void:
 	p.clear()
@@ -113,7 +195,7 @@ static func menu(p: VRPanel, head: String, items: Array, foot: String, sub := ""
 		y += 116
 	p.text(foot, Rect2(80, y, 840, 90), 28, SOFT)
 
-static func results(p: VRPanel, won: String, rows: Array, can_leave: bool) -> void:
+static func results(p: VRPanel, won: String, rows: Array, can_leave: bool, online: bool) -> void:
 	p.clear()
 	var seek := won == "seeker"
 	p.card(Rect2(8, 8, 984, 984), Color(0.055, 0.09, 0.07, 0.96), Species.RED if seek else Species.GREEN, 7)
@@ -134,7 +216,9 @@ static func results(p: VRPanel, won: String, rows: Array, can_leave: bool) -> vo
 		p.text(str(r.wins), Rect2(830, y, 110, h), 38, Color("ffd23a"))
 		y += tall
 	p.button("again", "PLAY AGAIN", Rect2(120, 752, 760, 104), true)
-	p.button("settings" if can_leave else "leave", "GAME SETUP" if can_leave else "LEAVE GAME", Rect2(120, 872, 760, 86))
+	if online:
+		p.button("explore", "EXPLORE", Rect2(120, 872, 370, 86), false, 34)
+	p.button("settings" if can_leave else "leave", "GAME SETUP" if can_leave else "LEAVE GAME", Rect2(510, 872, 370, 86) if online else Rect2(120, 872, 760, 86), false, 34 if online else 44)
 
 static func controls(p: VRPanel, vr: bool) -> void:
 	p.clear()
@@ -210,6 +294,19 @@ static func talkers(p: VRPanel, rows: Array) -> void:
 		p.picture("res://assets/talk.svg", Rect2(18, y + 9, 48, 48))
 		p.text(r.name, Rect2(78, y + 2, 350, 62), 34, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, true)
 		y += 70
+
+## Shown while exploring between rounds.
+static func roam(p: VRPanel, wait: String, note: String, loud: int) -> void:
+	p.clear()
+	p.card(Rect2(6, 4, 788, 180), Color(0.03, 0.05, 0.04, 0.86), LIME, 4)
+	p.text("EXPLORING", Rect2(150, 8, 500, 72), 50, LIME, HORIZONTAL_ALIGNMENT_CENTER, true)
+	p.text(wait, Rect2(16, 80, 768, 50), 34, Color("ffd23a"))
+	p.text(note, Rect2(16, 128, 768, 46), 29, Color.WHITE)
+	for i in 5:
+		var c := Color("a6e04a") if i < 1 else (Color("ffb03a") if i < 3 else Color("ff5a24"))
+		var h := 14.0 + i * 8.0
+		var d := p.card(Rect2(650 + i * 24, 70 - h, 17, h), c, c, 0)
+		d.add_theme_stylebox_override("panel", VRPanel.box(c if i < loud else Color(0, 0, 0, 0.4), 5))
 
 static func strip(p: VRPanel, clock: String, hiders: int, seekers: int, note: String, seeking: bool, loud := 0) -> void:
 	p.clear()
