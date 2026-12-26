@@ -126,6 +126,8 @@ func _init() -> void:
 	holo.visible = false
 	add_child(holo)
 
+var skins := [0, 0, 0, 0]
+
 func info() -> Dictionary:
 	return Species.of(species)
 
@@ -135,6 +137,7 @@ func set_species(s: int, effect := true) -> void:
 	species = s
 	model.build(s)
 	model.set_badge(badge_mat)
+	model.set_skin(skins[s])
 	model.headless = first_person
 	model.visible = not first_person or s == Species.PTERA   # flyers see their own wings
 	model.position.z = 0.0
@@ -146,13 +149,20 @@ func set_species(s: int, effect := true) -> void:
 		swap_t = 1.5
 		holo.visible = true
 
+## The skin this player wears on each kind of dino.
+func wear(all: Array) -> void:
+	if all != skins:
+		skins = all.duplicate()
+		if species >= 0:
+			model.set_skin(skins[species])
+
 func set_team(is_seeker: bool, playing: bool) -> void:
 	seeker = is_seeker
 	in_round = playing
 	color = Species.RED if seeker else Species.GREEN
 	badge_mat.albedo_color = color if playing else Color("38b6ff")
 	if species >= 0:
-		model.set_team(Species.RED_SKIN if seeker else Species.GREEN_SKIN, 0.68 if playing else 0.0, 0.5 if playing and seeker else 0.0)
+		model.set_team(Species.RED_SKIN if seeker else Species.GREEN_SKIN, Species.TINT[species] if playing else 0.0, 0.5 if playing and seeker else 0.0)
 
 func flyer() -> bool:
 	return species == Species.PTERA
@@ -286,7 +296,7 @@ func _crash_check() -> void:
 		if n.y < 0.6 and flat.dot(charge_dir) < -0.75:
 			into = flat
 	var out := Vector3(global_position.x, 0, global_position.z)
-	if out.length() > Jungle.R - 0.45 and out.normalized().dot(charge_dir) > 0.3:
+	if out.length() > Land.R - 0.45 and out.normalized().dot(charge_dir) > 0.3:
 		into = -out.normalized()
 	if into == Vector3.ZERO and charge < 5.6 and get_real_velocity().length() < 3.0:      # wedged
 		into = -charge_dir
@@ -362,11 +372,11 @@ func simulate(delta: float) -> void:
 func _keep_inside() -> void:
 	var p := global_position
 	var flat := Vector2(p.x, p.z)
-	if flat.length() > Jungle.R - 0.4:
-		flat = flat.normalized() * (Jungle.R - 0.4)
+	if flat.length() > Land.R - 0.4:
+		flat = flat.normalized() * (Land.R - 0.4)
 		p.x = flat.x
 		p.z = flat.y
-	var roof := Jungle.ceiling(p.x, p.z) - 1.9
+	var roof := Land.ceiling(p.x, p.z) - 1.9
 	if p.y > roof and p.y > 1.5:
 		p.y = maxf(roof, 1.5)
 		velocity.y = minf(velocity.y, 0.0)

@@ -9,9 +9,8 @@ static func home(p: VRPanel, who: String, note: String, version: String, fresh :
 	p.clear()
 	p.card(Rect2(8, 270, 984, 722))
 	p.picture("res://assets/logo.png", Rect2(200, 4, 600, 494))
-	p.button("name", who, Rect2(270, 512, 460, 70)).add_theme_color_override("font_color", Color("ffd23a"))
-	p.text("PLAYING AS", Rect2(60, 512, 200, 70), 26, SOFT, HORIZONTAL_ALIGNMENT_RIGHT)
-	p.text("Select to change", Rect2(742, 512, 220, 70), 22, SOFT, HORIZONTAL_ALIGNMENT_LEFT)
+	p.button("name", who, Rect2(60, 506, 430, 80), false, 38).add_theme_color_override("font_color", Color("ffd23a"))
+	p.button("skins", "PICK A NEW SKIN!" if Skins.ready() > 0 else "LEVEL %d:  SKINS" % Skins.level(Prefs.xp), Rect2(510, 506, 430, 80), Skins.ready() > 0, 36)
 	p.button("host", "HOST GAME", Rect2(60, 602, 430, 116), true)
 	p.button("join", "JOIN GAME", Rect2(510, 602, 430, 116), true)
 	var row := [["solo", "SOLO"], ["rules", "HELP"], ["options", "SETTINGS"]] + ([["quit", "QUIT"]] if pc else [])
@@ -53,8 +52,78 @@ static func update(p: VRPanel, now: String, fresh: String, step: String, part: f
 	else:
 		p.button("update_no", "LATER" if step == "ask" else "CANCEL", Rect2(150, 668, 700, 92), false, 38)
 
+## How far you are into this level.
+static func bar(p: VRPanel, r: Rect2) -> void:
+	var pr := Skins.progress(Prefs.xp)
+	var b := p.card(r, Color.BLACK, LIME, 0)
+	b.add_theme_stylebox_override("panel", VRPanel.box(Color(0, 0, 0, 0.55), 12, 3, Color("51645a")))
+	var part := float(pr[0]) / float(pr[1])
+	if part > 0.03:
+		p.card(r, LIME, LIME, 0).add_theme_stylebox_override("panel", VRPanel.box(LIME, 12))
+		p.root.get_child(-1).size.x = r.size.x * part
+
+## Skins. sp: whose; look: the one being looked at.
+static func skins(p: VRPanel, sp: int, look: int) -> void:
+	p.clear()
+	p.card(Rect2(8, 8, 984, 984))
+	var pr := Skins.progress(Prefs.xp)
+	var free := Skins.ready()
+	p.text("SKINS", Rect2(50, 22, 330, 90), 72, LIME, HORIZONTAL_ALIGNMENT_LEFT, true)
+	p.text("LEVEL %d" % Skins.level(Prefs.xp), Rect2(390, 28, 220, 50), 36, Color("ffd23a"), HORIZONTAL_ALIGNMENT_LEFT, true)
+	p.text("%d of %d XP" % pr, Rect2(640, 28, 310, 50), 28, SOFT, HORIZONTAL_ALIGNMENT_RIGHT)
+	bar(p, Rect2(390, 78, 560, 26))
+	for i in 4:
+		var r := Rect2(50 + i * 228, 122, 216, 168)
+		p.button("skin_of:%d" % i, "", r, i == sp)
+		p.picture("res://assets/face_%s.png" % Species.of(i).file, Rect2(r.position + Vector2(20, 6), Vector2(176, 122)))
+		p.text(Species.of(i).name, Rect2(r.position.x, r.position.y + 126, 216, 38), 24, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+	for k in Skins.NAMES.size():
+		var r := Rect2(50 + (k % 3) * 304, 304 + (k / 3) * 236, 292, 224)
+		var own := Skins.owned(sp, k)
+		p.button("skin:%d" % k, "", r, false)
+		if k == look:
+			p.card(r, Color(0, 0, 0, 0), Color("ffd23a"), 7).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var sw := ColorRect.new()
+		sw.position = r.position + Vector2(14, 14)
+		sw.size = Vector2(264, 128)
+		sw.color = Species.GREEN_SKIN
+		sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if k > 0:
+			var m := ShaderMaterial.new()
+			m.shader = Geo.shader("swatch", "shader_type canvas_item; uniform sampler2D skin : repeat_enable, filter_linear_mipmap; void fragment(){ COLOR.rgb *= mix(1.0, 0.68, texture(skin, UV*vec2(1.0, 0.485)*0.8 + vec2(0.1)).r); }")
+			m.set_shader_parameter("skin", load("res://assets/skin_%s.png" % Skins.FILES[k]))
+			sw.material = m
+		p.root.add_child(sw)
+		p.text(Skins.NAMES[k], Rect2(r.position.x, r.position.y + 142, 292, 44), 30, Color.WHITE if own else SOFT, HORIZONTAL_ALIGNMENT_CENTER, true)
+		var on: bool = Prefs.worn[sp] == k
+		p.text("WEARING" if on else "Owned" if own else "Can unlock" if free > 0 else "Locked", Rect2(r.position.x, r.position.y + 182, 292, 34), 23, LIME if on else Color.WHITE if own else Color("ffd23a") if free > 0 else Color("8fa194"))
+	var all := Skins.count() >= 20
+	p.text("You have every skin!" if all else "You can unlock %d %s" % [free, "skin" if free == 1 else "skins"] if free > 0 else "Reach level %d to unlock your next skin" % (Skins.level(Prefs.xp) + 1), Rect2(50, 780, 900, 50), 30, Color("ffd23a") if free > 0 else SOFT)
+	if free > 0 and not Skins.owned(sp, look):
+		p.button("skin_get", "UNLOCK " + Skins.NAMES[look], Rect2(50, 844, 600, 116), true, 42)
+		p.button("skins_no", "BACK", Rect2(670, 844, 280, 116), false, 40)
+	else:
+		p.button("skins_no", "BACK", Rect2(280, 850, 440, 104), false, 40)
+
+## Picking a map. now: the current choice.
+static func maps(p: VRPanel, now: int) -> void:
+	p.clear()
+	p.card(Rect2(8, 8, 984, 984))
+	p.text("PICK A MAP", Rect2(40, 28, 920, 90), 72, LIME, HORIZONTAL_ALIGNMENT_CENTER, true)
+	for i in 4:
+		var r := Rect2(50 + (i % 2) * 460, 132 + (i / 2) * 356, 440, 340)
+		p.button("map:%d" % i, "", r, i == now, 30)
+		var pic := Rect2(r.position + Vector2(12, 12), Vector2(416, 250))
+		if i == Land.RANDOM:
+			p.card(pic, Color(0.05, 0.09, 0.07), LIME, 0)
+			p.text("?", pic, 190, Color("ffd23a"), HORIZONTAL_ALIGNMENT_CENTER, true)
+		else:
+			p.picture("res://assets/map_%s.jpg" % Land.FILES[i], pic)
+		p.text("RANDOM EACH ROUND" if i == Land.RANDOM else Land.NAMES[i], Rect2(r.position.x + 10, r.position.y + 266, 420, 66), 34, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+	p.button("maps_no", "BACK", Rect2(300, 868, 400, 96), false, 40)
+
 ## The waiting room. rows: {name, sp, tag, me, cpu} for each player.
-static func lobby(p: VRPanel, room: String, rows: Array, host: bool, cpu: bool, most: int, note: String, voice: String, code: String, warn: String) -> void:
+static func lobby(p: VRPanel, room: String, rows: Array, host: bool, cpu: bool, most: int, note: String, place: String, voice: String, code: String, warn: String) -> void:
 	p.clear()
 	p.card(Rect2(8, 8, 984, 984))
 	p.text(room, Rect2(40, 28, 920, 84), 58, LIME, HORIZONTAL_ALIGNMENT_CENTER, true)
@@ -80,16 +149,19 @@ static func lobby(p: VRPanel, room: String, rows: Array, host: bool, cpu: bool, 
 		p.text("%d PLAYERS" % rows.size(), Rect2(546, 494, 308, 46), 34, Color("ffd23a"), HORIZONTAL_ALIGNMENT_CENTER, true)
 		p.text("CPU fills empty places", Rect2(546, 540, 308, 34), 21, SOFT)
 		p.button("more", "+", Rect2(858, 492, 92, 84), false, 48)
-		p.text(note, Rect2(60, 580, 880, 76), 28, SOFT)
+		p.button("maps", "MAP:  " + place, Rect2(50, 586, 900, 68), false, 36).add_theme_color_override("font_color", Color("ffd23a"))
 		p.button("start", "START ROUND", Rect2(50, 664, 900, 124), true, 52)
-		p.button("explore", "EXPLORE", Rect2(50, 808, 440, 88), false, 34)
-		p.button("leave", "CLOSE GAME", Rect2(510, 808, 440, 88), false, 34)
-		p.text(warn if warn != "" else ("Friends choose JOIN GAME. Not listed? Use code  %s" % code if code != "" else "This device isn't on wifi, so friends can't join"), Rect2(50, 900, 900, 76), 28, Color("ffd23a"))
+		p.button("explore", "EXPLORE", Rect2(50, 808, 288, 88), false, 34)
+		p.button("skins", "NEW SKIN!" if Skins.ready() > 0 else "SKINS", Rect2(356, 808, 288, 88), Skins.ready() > 0, 34)
+		p.button("leave", "CLOSE GAME", Rect2(662, 808, 288, 88), false, 34)
+		p.text(note if note != "" else warn if warn != "" else ("Friends choose JOIN GAME. Not listed? Use code  %s" % code if code != "" else "This device isn't on wifi, so friends can't join"), Rect2(50, 900, 900, 76), 28, Color("ffd23a"))
 	else:
-		p.text("Waiting for the host to start", Rect2(60, 494, 880, 60), 36, Color("ffd23a"))
-		p.text(("The CPU seeks first, so all of you can hide" if cpu else "One of you seeks first") + ".\nTry the dinos, moves and practice tags until then", Rect2(60, 556, 880, 90), 28, SOFT)
+		p.text("Waiting for the host to start", Rect2(60, 484, 880, 54), 36, Color("ffd23a"))
+		p.text("Map: " + place, Rect2(60, 534, 880, 40), 30, LIME)
+		p.text(("The CPU seeks first, so all of you can hide" if cpu else "One of you seeks first") + ".\nTry the dinos, moves and practice tags until then", Rect2(60, 576, 880, 84), 28, SOFT)
 		p.button("explore", "EXPLORE THE DOME", Rect2(100, 672, 800, 124), true, 50)
-		p.button("leave", "LEAVE", Rect2(150, 820, 700, 90))
+		p.button("skins", "NEW SKIN!" if Skins.ready() > 0 else "SKINS", Rect2(100, 820, 390, 90), Skins.ready() > 0)
+		p.button("leave", "LEAVE", Rect2(510, 820, 390, 90))
 
 ## Looking for games. games: [{id, text, ok}]; an id of "" can't be picked.
 static func join(p: VRPanel, games: Array, note: String, slow: bool, me: String, version: String) -> void:
@@ -195,7 +267,27 @@ static func menu(p: VRPanel, head: String, items: Array, foot: String, sub := ""
 		y += 116
 	p.text(foot, Rect2(80, y, 840, 90), 28, SOFT)
 
-static func results(p: VRPanel, won: String, rows: Array, can_leave: bool, online: bool) -> void:
+## The big announcement before the scores. best: the winners, {name, sp, me}
+static func won(p: VRPanel, seek: bool, mine: bool, best: Array) -> void:
+	p.clear()
+	var col := Species.RED if seek else Species.GREEN
+	p.card(Rect2(8, 60, 984, 880), col.darkened(0.72), col, 14)
+	p.text("ROUND OVER", Rect2(40, 84, 920, 60), 40, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+	p.text("SEEKERS" if seek else "HIDERS", Rect2(20, 140, 960, 170), 158, col.lightened(0.2), HORIZONTAL_ALIGNMENT_CENTER, true)
+	p.text("WIN!", Rect2(20, 296, 960, 170), 158, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+	p.text(("Found everyone:" if seek else "Never found:"), Rect2(40, 474, 920, 44), 34, SOFT)
+	var wide := mini(best.size(), 3)
+	var rows := ceili(best.size() / 3.0)
+	var h := 230.0 if rows == 1 else 122.0
+	for i in best.size():
+		var many := mini(best.size() - (i / 3) * 3, 3)
+		var r := Rect2(500 - many * 152 + (i % 3) * 304 + 6, 526 + (i / 3) * (h + 10), 292, h)
+		p.card(r, Color(1, 1, 1, 0.12), Color("ffd23a") if best[i].me else col, 6 if best[i].me else 3)
+		p.picture("res://assets/face_%s.png" % Species.of(best[i].sp).file, Rect2(r.position + Vector2(16, 8), Vector2(260, h - 60)))
+		p.text(best[i].name, Rect2(r.position.x, r.end.y - 52, 292, 46), 32, Color("ffd23a") if best[i].me else Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+	p.text("YOU WON!" if mine else "BETTER LUCK NEXT ROUND", Rect2(40, 800, 920, 116), 82 if mine else 50, Color("ffd23a") if mine else SOFT, HORIZONTAL_ALIGNMENT_CENTER, true)
+
+static func results(p: VRPanel, won: String, rows: Array, can_leave: bool, online: bool, got: int) -> void:
 	p.clear()
 	var seek := won == "seeker"
 	p.card(Rect2(8, 8, 984, 984), Color(0.055, 0.09, 0.07, 0.96), Species.RED if seek else Species.GREEN, 7)
@@ -204,7 +296,7 @@ static func results(p: VRPanel, won: String, rows: Array, can_leave: bool, onlin
 	for c in [["DINO", 70, 300, HORIZONTAL_ALIGNMENT_LEFT], ["THIS ROUND", 390, 300, HORIZONTAL_ALIGNMENT_LEFT], ["CAUGHT", 690, 130, HORIZONTAL_ALIGNMENT_CENTER], ["WINS", 830, 110, HORIZONTAL_ALIGNMENT_CENTER]]:
 		p.text(c[0], Rect2(c[1], 196, c[2], 40), 24, LIME, c[3])
 	var y := 244.0
-	var tall := minf(92.0, 500.0 / maxi(1, rows.size()))      # up to seven dinos
+	var tall := minf(92.0, 420.0 / maxi(1, rows.size()))      # up to seven dinos
 	var h := tall - 10.0
 	for r in rows:
 		p.card(Rect2(44, y, 912, h), Color(1, 1, 1, 0.1 if r.me else 0.045), LIME, 3 if r.me else 0)
@@ -215,6 +307,14 @@ static func results(p: VRPanel, won: String, rows: Array, can_leave: bool, onlin
 		p.text(str(r.caught), Rect2(690, y, 130, h), 38)
 		p.text(str(r.wins), Rect2(830, y, 110, h), 38, Color("ffd23a"))
 		y += tall
+	var lv := Skins.level(Prefs.xp)
+	var up := lv > Skins.level(Prefs.xp - got)
+	p.text("LEVEL UP!  %d" % lv if up else "LEVEL %d" % lv, Rect2(56, 676, 250, 62), 34, Color("ffd23a"), HORIZONTAL_ALIGNMENT_LEFT, true)
+	var new := Skins.ready() > 0
+	bar(p, Rect2(316, 690, 260 if new else 420, 34))
+	p.text("+%d XP" % got, Rect2(586 if new else 746, 676, 130 if new else 200, 62), 30, LIME, HORIZONTAL_ALIGNMENT_CENTER, true)
+	if new:
+		p.button("skins", "NEW SKIN!", Rect2(722, 674, 230, 66), true, 32)
 	p.button("again", "PLAY AGAIN", Rect2(120, 752, 760, 104), true)
 	if online:
 		p.button("explore", "EXPLORE", Rect2(120, 872, 370, 86), false, 34)

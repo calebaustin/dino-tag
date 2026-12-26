@@ -28,6 +28,7 @@ const CRASH_SECS := 0.9        # dazed after hitting something
 const RED := Color("ff2d1c")
 const RED_SKIN := Color("d8301c")     # the same two, toned down for painting hides
 const GREEN_SKIN := Color("5a9c48")
+const TINT := [0.68, 0.72, 0.72, 0.9]    # how much of its own colour each dino gives up for its team's; the purple T-Rex needs the most
 const GREEN := Color("49e052")
 static func of(i: int) -> Dictionary:
 	return LIST[clampi(i, 0, LIST.size() - 1)]

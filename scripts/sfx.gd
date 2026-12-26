@@ -2,6 +2,7 @@ class_name Sfx
 extends Node3D
 var pool: Array[AudioStreamPlayer3D] = []
 var flat: AudioStreamPlayer
+var amb: AudioStreamPlayer
 var streams := {}
 var next := 0
 
@@ -17,11 +18,13 @@ func _ready() -> void:
 	flat = AudioStreamPlayer.new()
 	flat.max_polyphony = 4
 	add_child(flat)
-	var amb := AudioStreamPlayer.new()
-	var a: AudioStreamWAV = load("res://sounds/jungle.wav")
-	amb.stream = a
+	amb = AudioStreamPlayer.new()
 	amb.volume_db = -9
 	add_child(amb)
+
+## The background sound of a map.
+func place(kind: int) -> void:
+	amb.stream = load("res://sounds/%s.wav" % ["jungle", "volcano", "frost"][kind])
 	amb.play()
 
 func at(sound: String, pos: Vector3, pitch := 1.0, db := 0.0) -> void:

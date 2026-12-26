@@ -11,7 +11,7 @@ const HIDE_TIME := 15.0
 const SEEKER_BOT := -9
 const HOME := Vector3(-1.0, 0, 12.8)          # where you stand on the home screen
 const STAGE := Vector3(3.4, 0, 11.9)          # where the dinos show off
-const VERSION := "1.7"
+const VERSION := "1.8"
 const WITH_CONTROLS := ["home", "host", "wait", "joining", "rules", "pause"]      # screens with the controls card beside them
 
 var phase: int = Phase.LOBBY
@@ -35,7 +35,20 @@ var card: VRPanel
 var finder: Finder
 var updater: Updater
 var sfx: Sfx
-var jungle: Jungle
+var land: Land
+var lands := {}               # maps already set up, so going back to one is instant
+var pick := Land.JUNGLE       # what the host chose; can be Land.RANDOM
+var last_map := -1            # where the last round was
+var moving := false
+var maps_back := "host"
+var skins_back := "home"
+var skin_of := 0             # whose skins the skins page shows, and which one you're looking at
+var skin_look := 0
+var in_it := false            # played at least part of this round
+var rivals := 0
+var got_xp := 0
+const WON_SECS := 5.0         # how long the winner shows before the scores
+var won_t := 0.0
 var voice: VoiceChat
 var talk_key := ""
 var page := ""
@@ -63,6 +76,8 @@ var typed := ""
 var name_back := "home"       # where the name screen returns to
 var stage_dino: DinoModel     # the dino showing off on the home screen
 var stage_t := 0.0
+var stage_fit := false
+var backdrop: MeshInstance3D
 var aligned := false
 var lobby_key := ""
 
@@ -75,10 +90,12 @@ func _ready() -> void:
 	Prefs.load_all()
 	if args.has("name"):
 		Prefs.player_name = Prefs.clean(args.name)
-	jungle = Jungle.new()
-	add_child(jungle)
 	sfx = Sfx.new()
 	add_child(sfx)
+	_use_map(Land.JUNGLE)
+	pick = int(args.map) if args.has("map") else Prefs.map
+	if args.has("wear"):        # tests: put this skin on every dino
+		Prefs.worn = Skins.clean([int(args.wear), int(args.wear), int(args.wear), int(args.wear)])
 	voice = VoiceChat.new()
 	voice.spoke.connect(_speak)
 	add_child(voice)
@@ -115,8 +132,62 @@ func _ready() -> void:
 	_reset()
 	await get_tree().physics_frame
 	await get_tree().physics_frame
-	jungle.build_nav()
+	land.build_nav()
+	if args.is_empty() or args.has("map"):
+		for k in [Land.VOLCANO, Land.FROST]:
+			Land.preload_map(k)
 	_test_args()
+
+# ---------------------------------------------------------------- maps
+
+func _use_map(k: int) -> void:
+	if land and land.kind == k:
+		return
+	if land:
+		remove_child(land)
+	if not lands.has(k):
+		lands[k] = Land.new()
+		lands[k].kind = k
+	land = lands[k]
+	add_child(land)
+	sfx.place(k)
+	if args.has("log"):
+		print("[%d] map %s" % [my_id, Land.NAMES[k]])
+
+## Host: switch maps and work out where the computer players can walk.
+func _move_to(k: int) -> void:
+	_use_map(k)
+	if land.nav.region.size.x == 0:
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		land.build_nav()
+
+func _choose_map(k: int) -> void:
+	if moving or not _is_host() or _playing():
+		return
+	pick = k
+	Prefs.map = k
+	Prefs.save()
+	if online and k != Land.RANDOM and k != land.kind:      # everyone in the lobby moves there now
+		moving = true
+		await _move_to(k)
+		moving = false
+		_scatter()
+		_push()
+		for d in dinos.values():
+			if d.owned:
+				_spawn(d)
+	_go(maps_back)
+
+## New random places for everyone.
+func _scatter() -> void:
+	for id in roster:
+		roster[id].x = 99.0
+		roster[id].z = 99.0
+	for id in roster:
+		var p := _random_spot()
+		roster[id].x = p.x
+		roster[id].z = p.y
 
 func _start_xr() -> void:
 	if not OS.has_feature("android"):
@@ -148,7 +219,7 @@ func _add(id: int, who: String) -> void:
 	while s in used:
 		s += 1
 	var p := _random_spot()
-	roster[id] = {"slot": s, "name": who if who != "" else "PLAYER %d" % (s + 1), "x": p.x, "z": p.y}
+	roster[id] = {"slot": s, "name": who if who != "" else "PLAYER %d" % (s + 1), "x": p.x, "z": p.y, "skins": Prefs.worn.duplicate() if id == my_id else [0, 0, 0, 0]}
 	if not stats.has(id):
 		stats[id] = {"caught": 0, "hid": 0.0, "wins": 0, "first": false}
 
@@ -184,8 +255,8 @@ func _random_spot() -> Vector2:
 		var a := randf() * TAU
 		var r := sqrt(randf_range(49.0, 380.0))
 		var p := Vector2(cos(a), sin(a)) * r
-		if jungle.nav.region.size.x > 0:
-			p = Vector2(jungle.open_near(p))
+		if land.nav.region.size.x > 0:
+			p = Vector2(land.open_near(p))
 		var near := 30.0
 		for o in roster.values():
 			near = minf(near, p.distance_to(Vector2(o.x, o.z)))
@@ -206,7 +277,7 @@ func _make_dino(id: int) -> Dino:
 	_spawn(d)
 	d.ability_used.connect(func(k: String): _fx.rpc(d.pid, k, d.global_position))
 	d.stepped.connect(func():
-		var leafy: bool = jungle.covered(d.global_position)
+		var leafy: bool = land.covered(d.global_position)
 		d.leafy = leafy
 		var vol := (-15.0 if d.pid == my_id else -4.0) + lerpf(-13.0, 2.0, clampf(d.noise * 1.4, 0.0, 1.0))
 		if leafy:
@@ -231,9 +302,10 @@ func _spawn(d: Dino) -> void:
 	var r: Dictionary = roster[d.pid]
 	var p := Vector3(r.x, 0, r.z)
 	if seekers.has(d.pid) and _playing():
-		p = Vector3(0, 4.0, 2.4)     # seekers count on top of the temple
+		var top := land.from_hill(Vector2(0, 2.4))     # seekers count on top of the hill
+		p = Vector3(top.x, 4.0, top.y)
 	else:
-		p.y = jungle.ground(p.x, p.z) + 0.3
+		p.y = land.ground(p.x, p.z) + 0.3
 	d.global_position = p
 	d.velocity = Vector3.ZERO
 	d.frozen = 0.0
@@ -254,6 +326,7 @@ func _sync_dinos() -> void:
 			_make_dino(id)
 		var d: Dino = dinos[id]
 		d.title = roster[id].name
+		d.wear(roster[id].skins)
 		if d.seeker != seekers.has(id) or d.in_round != _playing():
 			d.set_team(seekers.has(id), _playing())
 	player.dino = dinos.get(my_id)
@@ -267,6 +340,8 @@ func _reset() -> void:
 	online = false
 	my_id = 1
 	phase = Phase.LOBBY
+	_use_map(Land.JUNGLE)
+	last_map = -1
 	for d in dinos.values():
 		d.queue_free()
 	dinos.clear()
@@ -374,7 +449,7 @@ func _joined() -> void:
 	print("joined as ", my_id)
 	# notice a vanished host in seconds, not half a minute
 	(multiplayer.multiplayer_peer as ENetMultiplayerPeer).get_peer(1).set_timeout(0, 4000, 8000)
-	_hello.rpc_id(1, Prefs.player_name)
+	_hello.rpc_id(1, Prefs.player_name, Prefs.worn)
 
 func _peer_in(id: int) -> void:
 	if not multiplayer.is_server():
@@ -405,12 +480,14 @@ func _make_room() -> void:
 
 ## A new player tells the host their name.
 @rpc("any_peer", "call_remote", "reliable")
-func _hello(who: String) -> void:
+func _hello(who: String, wearing: Array) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if not _is_host() or not roster.has(id):
 		return
+	roster[id].skins = Skins.clean(wearing)
 	var n := Prefs.clean(who)
 	if n == "":
+		_push()
 		return
 	var taken := roster.keys().filter(func(i): return i != id).map(func(i): return roster[i].name)
 	var base := n.left(10).strip_edges()
@@ -422,6 +499,14 @@ func _hello(who: String) -> void:
 	if args.has("log"):
 		print("[1] hello from ", n)
 	_push()
+
+## Someone changed their skins.
+@rpc("any_peer", "call_local", "reliable")
+func _wear(wearing: Array) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if _is_host() and roster.has(id):
+		roster[id].skins = Skins.clean(wearing)
+		_push()
 
 func _peer_out(id: int) -> void:
 	if online and multiplayer.is_server():
@@ -437,11 +522,14 @@ func _peer_out(id: int) -> void:
 			_go("host")
 
 func _push() -> void:
-	_state.rpc(phase, clock, roster, seekers, stats, winner)
+	_state.rpc(phase, clock, roster, seekers, stats, winner, land.kind)
 
 @rpc("authority", "call_local", "reliable")
-func _state(ph: int, ck: float, ro: Dictionary, se: Dictionary, st: Dictionary, win: String) -> void:
+func _state(ph: int, ck: float, ro: Dictionary, se: Dictionary, st: Dictionary, win: String, mp: int) -> void:
 	var was := phase
+	var moved := mp != land.kind and mp >= 0 and mp < Land.RANDOM
+	if moved:
+		_move_to(mp)
 	if _roaming():
 		for id in ro:
 			if id > 0 and not roster.has(id):
@@ -453,6 +541,14 @@ func _state(ph: int, ck: float, ro: Dictionary, se: Dictionary, st: Dictionary, 
 	stats = st
 	winner = win
 	_sync_dinos()
+	if moved:
+		for d in dinos.values():
+			if d.owned:
+				_spawn(d)
+		if page == "wait":
+			_go("wait")
+		elif _roaming():
+			player.say(Land.NAMES[mp], Screens.LIME, 2.0)
 	if page in ["wait", "host"] and phase == Phase.LOBBY:
 		_lobby()
 	if page == "joining" and player.dino:
@@ -470,7 +566,13 @@ func _phase_changed() -> void:
 	last_beep = -1
 	if args.has("log"):
 		print("[%d] %s seekers=%s roster=%s win=%s" % [my_id, Phase.keys()[phase], seekers.keys(), roster.keys(), winner])
+		print("[%d] on %s, skins %s" % [my_id, Land.NAMES[land.kind], dinos.values().map(func(d): return [d.pid, d.skins[0]])])
 	var seek := seekers.has(my_id)
+	if _playing():
+		in_it = true
+		if phase == Phase.HIDE:
+			rivals = 0
+		rivals = maxi(rivals, roster.size() - seekers.size())
 	match phase:
 		Phase.LOBBY:
 			if online and not _is_host() and page != "":      # leave explorers be
@@ -488,8 +590,13 @@ func _phase_changed() -> void:
 			player.say("GO FIND THEM!" if seek else "SEEKERS ARE COMING", Species.RED, 2.0)
 		Phase.RESULTS:
 			var won: bool = _did_win(my_id)
+			got_xp = Skins.earned(stats[my_id], won, rivals) if in_it and stats.has(my_id) else 0
+			in_it = false
+			Prefs.xp += got_xp
+			Prefs.save()
 			sfx.ui("win" if won else "lose")
-			_go("results")
+			won_t = WON_SECS
+			_go("won")
 
 func _did_win(id: int) -> bool:
 	return stats.has(id) and (stats[id].first if winner == "seeker" else not seekers.has(id))
@@ -737,12 +844,22 @@ func _again() -> void:
 		_begin()
 
 func _begin() -> void:
-	if not _is_host() or _playing():
+	if not _is_host() or _playing() or moving:
 		return
 	_fill_cpu()
 	if roster.size() < 2:
 		_go("host" if online else "solo", "You need at least two dinos. Add a computer dino or wait for a friend.")
 		return
+	var to := pick
+	if pick == Land.RANDOM:
+		to = [Land.JUNGLE, Land.VOLCANO, Land.FROST].filter(func(k): return k != last_map).pick_random()
+	if to != land.kind:
+		moving = true
+		await _move_to(to)
+		moving = false
+		if _playing() or not roster.has(1):
+			return
+	last_map = to
 	seekers = {}
 	var first := SEEKER_BOT
 	if not cpu_seeker:
@@ -752,18 +869,13 @@ func _begin() -> void:
 		first = ids[0]
 		turns[first] = turns.get(first, 0) + 1
 	seekers[first] = true
+	_scatter()
 	for id in roster:
-		roster[id].x = 99.0
-		roster[id].z = 99.0
-	for id in roster:
-		var p := _random_spot()
-		roster[id].x = p.x
-		roster[id].z = p.y
 		stats[id].caught = 0
 		stats[id].hid = 0.0
 		stats[id].first = id == first
 	winner = ""
-	_state.rpc(Phase.HIDE, float(args.hide) if args.has("hide") else HIDE_TIME, roster, seekers, stats, "")
+	_state.rpc(Phase.HIDE, float(args.hide) if args.has("hide") else HIDE_TIME, roster, seekers, stats, "", land.kind)
 
 func _finish(who: String) -> void:
 	winner = who
@@ -772,7 +884,7 @@ func _finish(who: String) -> void:
 			stats[id].hid = ROUND_LEN()
 		if _did_win(id):
 			stats[id].wins += 1
-	_state.rpc(Phase.RESULTS, 0.0, roster, seekers, stats, who)
+	_state.rpc(Phase.RESULTS, 0.0, roster, seekers, stats, who, land.kind)
 
 func _host_tick(delta: float) -> void:
 	if phase == Phase.SEEK:
@@ -789,7 +901,7 @@ func _host_tick(delta: float) -> void:
 				return
 	if clock <= 0.0:
 		if phase == Phase.HIDE:
-			_state.rpc(Phase.SEEK, ROUND_LEN(), roster, seekers, stats, "")
+			_state.rpc(Phase.SEEK, ROUND_LEN(), roster, seekers, stats, "", land.kind)
 		elif phase == Phase.SEEK:
 			_finish("hiders")
 	sync_t -= delta
@@ -802,6 +914,10 @@ func _host_tick(delta: float) -> void:
 func _process(delta: float) -> void:
 	clock = maxf(0.0, clock - delta)
 	shift_cd = maxf(0.0, shift_cd - delta)
+	if page == "won":
+		won_t -= delta
+		if won_t <= 0.0:
+			_go("results")
 	if join_wait > 0.0:
 		join_wait -= delta
 		if join_wait <= 0.0:
@@ -822,7 +938,7 @@ func _process(delta: float) -> void:
 		else:
 			player.ring.visible = false
 		_show_off(delta)
-		jungle.part_leaves(menu.visible, player.cam.global_position - Vector3.UP * 0.25)
+		land.part_leaves(menu.visible, player.cam.global_position - Vector3.UP * 0.25)
 	for d in dinos.values():
 		if d.owned and d.seeker and phase == Phase.HIDE:
 			d.frozen = 0.2
@@ -942,8 +1058,10 @@ func _go(to: String, note := "") -> void:
 			Screens.home(menu, Prefs.player_name, tip, VERSION, updater.version)
 		"update": _update_page()
 		"solo":
-			Screens.menu(menu, "PLAY SOLO", [["solo_hide", "HIDE"], ["solo_seek", "SEEK"], ["solo_size", "PLAYERS: %d" % Prefs.dome], ["home", "BACK"]], tip, "You and %d CPU %s. If you hide, one more CPU seeks" % [Prefs.dome - 1, "dino" if Prefs.dome == 2 else "dinos"])
+			Screens.menu(menu, "PLAY SOLO", [["solo_hide", "HIDE"], ["solo_seek", "SEEK"], ["maps", "MAP: %s" % Land.NAMES[pick]], ["solo_size", "PLAYERS: %d" % Prefs.dome], ["home", "BACK"]], tip, "You and %d CPU %s. If you hide, one more CPU seeks" % [Prefs.dome - 1, "dino" if Prefs.dome == 2 else "dinos"])
 		"rules": Screens.rules(menu)
+		"maps": Screens.maps(menu, pick)
+		"skins": Screens.skins(menu, skin_of, skin_look)
 		"host", "wait": _lobby(tip)
 		"join":
 			if finder.udp == null or finder.hosting:
@@ -954,6 +1072,13 @@ func _go(to: String, note := "") -> void:
 		"joining": Screens.connecting(menu, join_name, "Trying again..." if join_tries < 2 else "This takes a few seconds")
 		"pause":
 			Screens.menu(menu, "MENU", [["close", "BACK TO GAME"]] + ([["voice", "TEAM VOICE: " + Prefs.voice_name()]] if online else []) + [["leave", "LEAVE GAME"]], "The round keeps going while this is open")
+		"won":
+			var best := []
+			for id in roster:
+				if _did_win(id):
+					best.append({"name": roster[id].name, "sp": dinos[id].species, "me": id == my_id})
+			best.sort_custom(func(a, b): return a.me and not b.me)
+			Screens.won(menu, winner == "seeker", _did_win(my_id), best)
 		"results":
 			var rows := []
 			var ids := roster.keys()
@@ -962,7 +1087,7 @@ func _go(to: String, note := "") -> void:
 				var st: Dictionary = stats[id]
 				var did := "First seeker" if st.first else ("Never found!" if not seekers.has(id) else "Hid for %d:%02d" % [int(st.hid) / 60, int(st.hid) % 60])
 				rows.append({"name": roster[id].name, "did": did, "caught": st.caught, "wins": st.wins, "col": Species.RED if seekers.has(id) else Species.GREEN, "me": id == my_id})
-			Screens.results(menu, winner, rows, _is_host(), online)
+			Screens.results(menu, winner, rows, _is_host(), online, got_xp)
 	player.menu_open = true
 	menu.visible = false
 	card.visible = false
@@ -988,12 +1113,13 @@ func _lobby(note := "") -> void:
 		if dinos.has(id):
 			rows.append({"name": roster[id].name, "sp": dinos[id].species, "tag": "CPU" if id < 0 else ("You" if id == my_id else ("Host" if id == 1 else "Ready")), "me": id == my_id, "cpu": id < 0, "talk": voice.sending if id == my_id else voice.talking(id)})
 	var cpu := roster.has(SEEKER_BOT)
-	var key := str(rows, cpu, note, page, voice.status(), Finder.code(), finder.listening, Time.get_ticks_msec() - finder.odd_version < 8000)
+	var place: String = Land.NAMES[pick if _is_host() else land.kind]
+	var key := str(rows, cpu, note, page, place, voice.status(), Finder.code(), finder.listening, Time.get_ticks_msec() - finder.odd_version < 8000)
 	if key == lobby_key and menu.visible:
 		return
 	lobby_key = key
 	var hosts_room: String = room if _is_host() else str(roster[1].name) + "'S GAME"
-	Screens.lobby(menu, hosts_room, rows, _is_host(), cpu, MAX_PLAYERS, note if note != "" else ("The CPU seeker is one extra, so all of you can hide" if cpu else "One of you seeks first, and you take turns"), voice.status(), Finder.code(), "A device nearby has a different version. Everyone needs %s" % VERSION if Time.get_ticks_msec() - finder.odd_version < 8000 else ("Friends may need this code to join:  " + Finder.code() if not finder.listening and Finder.code() != "" else ""))
+	Screens.lobby(menu, hosts_room, rows, _is_host(), cpu, MAX_PLAYERS, note, place, voice.status(), Finder.code(), "A device nearby has a different version. Everyone needs %s" % VERSION if Time.get_ticks_msec() - finder.odd_version < 8000 else ("Friends may need this code to join:  " + Finder.code() if not finder.listening and Finder.code() != "" else ""))
 
 func _type(ch: String) -> void:
 	if ch == "<":
@@ -1030,25 +1156,61 @@ func _input(e: InputEvent) -> void:       # a real keyboard works on the name sc
 
 ## The home screen's dinos take turns on the path.
 func _show_off(delta: float) -> void:
-	var on := page in ["home", "solo", "options", "name", "join", "code"] and not online and not args.has("auto")
+	var on := page in ["home", "solo", "maps", "options", "name", "join", "code"] and not online and not args.has("auto")
+	var fit := page == "skins" and menu.visible      # trying on skins, wherever the menu is
+	on = on or fit or (page == "skins" and stage_dino != null)
+	if backdrop and not fit:
+		backdrop.visible = false
 	if not on:
 		if stage_dino:
 			stage_dino.queue_free()
 			stage_dino = null
 		return
 	stage_t -= delta
-	if stage_dino == null or stage_t <= 0.0:
+	if fit:
+		stage_t = maxf(stage_t, 0.1)
+	if fit != stage_fit and stage_dino:      # it steps over to the menu to be dressed, and back
+		stage_dino.queue_free()
+		stage_dino = null
+	stage_fit = fit
+	if fit and backdrop == null:       # something light behind it, so the pattern shows
+		backdrop = MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(1.75, 1.45)
+		backdrop.mesh = q
+		var bm := ShaderMaterial.new()
+		bm.shader = Geo.shader("backdrop", "shader_type spatial; render_mode unshaded, blend_mix; void fragment(){ float r = length((UV-0.5)*2.0); ALBEDO = mix(vec3(0.80,0.86,0.62), vec3(0.30,0.45,0.24), r); ALPHA = smoothstep(1.0,0.9,r); }")
+		backdrop.material_override = bm
+		menu.add_child(backdrop)
+	if backdrop:
+		backdrop.visible = fit
+	if stage_dino == null or stage_t <= 0.0 or (fit and stage_dino.species != skin_of):
 		stage_t = 6.0
-		var sp := 3 if stage_dino == null else (stage_dino.species + 1) % 4
+		var sp := skin_of if fit else 3 if stage_dino == null else (stage_dino.species + 1) % 4
 		if stage_dino == null:
 			stage_dino = DinoModel.new()
 			add_child(stage_dino)
-			stage_dino.position = Vector3(STAGE.x, jungle.ground(STAGE.x, STAGE.z), STAGE.z)
-		stage_dino.rotation.y = 0.95
+			if fit:       # a small one turns around beside the menu
+				stage_dino.position = menu.global_position + menu.global_basis.x.normalized() * 1.5 + Vector3.DOWN * 0.38
+				stage_dino.rotation.y = menu.global_rotation.y + PI / 2.0 - 0.8
+			else:
+				stage_dino.position = Vector3(STAGE.x, land.ground(STAGE.x, STAGE.z), STAGE.z)
+				stage_dino.rotation.y = 0.95
 		stage_dino.build(sp)
 		stage_dino.set_badge(Geo.glow(Color("38b6ff")))
-		stage_dino.scale = Vector3.ONE * 0.6
-		create_tween().tween_property(stage_dino, "scale", Vector3.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		var big: float = [0.42, 0.34, 0.4, 0.2][sp] if fit else 1.0
+		stage_dino.scale = Vector3.ONE * 0.6 * big
+		create_tween().tween_property(stage_dino, "scale", Vector3.ONE * big, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	stage_dino.set_skin(skin_look if fit else Prefs.worn[stage_dino.species])
+	stage_dino.set_team(Species.GREEN_SKIN, Species.TINT[stage_dino.species] if fit else 0.0, 0.0)      # skins show in the colour you hide in
+	stage_dino.mat.set_shader_parameter("lamp", 2.2 if fit else 1.0)
+	if fit:
+		stage_dino.rotate_y(delta * 0.6)
+		stage_dino.animate(delta, 0.0, false, Basis.IDENTITY, Vector3.INF, Vector3.INF, 0.0)
+		var mid := stage_dino.position + Vector3.UP * 0.36
+		var from := player.cam.global_position
+		backdrop.look_at_from_position(mid + (mid - from).normalized() * 0.75, from, Vector3.UP, true)
+		return
 	if stage_t < 4.6 and stage_t + delta >= 4.6:
 		stage_dino.roar = 1.3
 		sfx.at(["roar_raptor", "roar", "roar_ptera", "roar_rex"][stage_dino.species], stage_dino.position + Vector3.UP * 1.5, 1.0, -9.0)
@@ -1116,6 +1278,22 @@ func _press(id: String) -> void:
 	if id.begins_with("key:"):
 		_type(id.trim_prefix("key:"))
 		return
+	if id.begins_with("map:"):
+		_choose_map(clampi(int(id.trim_prefix("map:")), 0, 3))
+		return
+	if id.begins_with("skin_of:"):
+		skin_of = clampi(int(id.trim_prefix("skin_of:")), 0, 3)
+		skin_look = Prefs.worn[skin_of]
+		Screens.skins(menu, skin_of, skin_look)
+		return
+	if id.begins_with("skin:"):
+		skin_look = clampi(int(id.trim_prefix("skin:")), 0, Skins.NAMES.size() - 1)
+		if Skins.owned(skin_of, skin_look) and Prefs.worn[skin_of] != skin_look:
+			Prefs.worn[skin_of] = skin_look
+			Prefs.save()
+			_wear.rpc_id(1, Prefs.worn)
+		Screens.skins(menu, skin_of, skin_look)
+		return
 	if id.begins_with("num:"):
 		var k := id.trim_prefix("num:")
 		typed = typed.left(-1) if k == "<" else (typed + k).left(15)
@@ -1126,6 +1304,21 @@ func _press(id: String) -> void:
 		return
 	match id:
 		"solo", "home", "join", "rules", "options": _go(id)
+		"maps":
+			maps_back = page
+			_go("maps")
+		"maps_no": _go(maps_back)
+		"skins":
+			skins_back = page
+			skin_of = player.dino.species if player.dino and page != "home" else (stage_dino.species if stage_dino else 0)
+			skin_look = Prefs.worn[skin_of]
+			_go("skins")
+		"skins_no": _go(skins_back)
+		"skin_get":
+			if Skins.unlock(skin_of, skin_look):
+				sfx.ui("win")
+				_wear.rpc_id(1, Prefs.worn)
+			Screens.skins(menu, skin_of, skin_look)
 		"code": _go("code")
 		"code_go":
 			var m := Finder.mine()
@@ -1310,6 +1503,10 @@ func _test_args() -> void:
 		_go("code")
 		typed = args.code
 		_press("code_go")
+	elif args.has("skins"):
+		_skin_test()
+	elif args.has("tour"):
+		_tour()
 	elif args.has("updatetest"):
 		_update_test()
 	elif args.has("roamtest"):
@@ -1452,7 +1649,7 @@ func _shots() -> void:
 	cam.current = true
 	player.hide()
 	var spot := Vector3(3.4, 0, 11.9)
-	spot.y = jungle.ground(spot.x, spot.z)
+	spot.y = land.ground(spot.x, spot.z)
 	for i in 4:
 		var d := _pose(i, spot, 0.75)
 		var far: float = [3.9, 5.2, 4.4, 6.4][i]
@@ -1635,7 +1832,7 @@ func _moves_test() -> void:
 	var dt := 1.0 / 72.0
 	for sp in 4:
 		d.set_species(sp, false)
-		d.global_position = Vector3(12.4, jungle.ground(12.4, 0) + 0.1, 0)
+		d.global_position = Vector3(12.4, land.ground(12.4, 0) + 0.1, 0)
 		d.velocity = Vector3.ZERO
 		d.wish = Vector3.ZERO
 		for i in 40:
@@ -1723,7 +1920,7 @@ func _jumps() -> void:
 	cam.fov = 42
 	add_child(cam)
 	cam.current = true
-	var y := jungle.ground(STAGE.x, STAGE.z)
+	var y := land.ground(STAGE.x, STAGE.z)
 	for sp in 4:
 		var m := DinoModel.new()
 		add_child(m)
@@ -1786,7 +1983,7 @@ func _abilities() -> void:
 		d.wish = Vector3.ZERO
 		d.aim = face
 		d.velocity = Vector3.ZERO
-		d.global_position = Vector3(at.x, jungle.ground(at.x, at.z) + 0.1, at.z)
+		d.global_position = Vector3(at.x, land.ground(at.x, at.z) + 0.1, at.z)
 		for i in 20:
 			await get_tree().process_frame
 			d.simulate(dt)
@@ -1837,8 +2034,8 @@ func _abilities() -> void:
 	var longest := 0.0
 	var crashes := 0
 	for n in 24:
-		var h: Vector2 = jungle.hides.pick_random()
-		var open: Vector2i = jungle.open_near(h)
+		var h: Vector2 = land.hides.pick_random()
+		var open: Vector2i = land.open_near(h)
 		var a := randf() * TAU
 		await ready_at.call(1, Vector3(open.x, 0, open.y), Vector3(cos(a), 0, sin(a)))
 		var p0 := d.global_position
@@ -1864,7 +2061,7 @@ func _abilities() -> void:
 		cam.fov = 42
 		add_child(cam)
 		cam.current = true
-		var y := jungle.ground(STAGE.x, STAGE.z)
+		var y := land.ground(STAGE.x, STAGE.z)
 		for sh in [["sprint1", 0, 9.0, 0.0, false, 0.0, 30], ["sprint2", 0, 9.0, 0.0, false, 0.0, 37], ["windup", 3, 0.0, 0.0, false, 0.5, 30], ["lunge", 3, 14.0, 2.0, true, 0.0, 30], ["charge1", 1, 11.5, 0.0, false, 0.0, 30], ["charge2", 1, 11.5, 0.0, false, 0.0, 35]]:
 			var m := DinoModel.new()
 			add_child(m)
@@ -2086,4 +2283,163 @@ func _update_test() -> void:
 	await live.download(dir + "/live.part")
 	say.call("real download matches", live.state == Updater.READY)
 	print("UPDATE ", "PASS" if ok else "FAIL")
+	get_tree().quit()
+
+## --tour=folder pictures every map and compares how much room, cover and drawing each one has.
+func _tour() -> void:
+	for k in 3:
+		if args.has("map") and int(args.map) != k:
+			continue
+		await _move_to(k)
+		var open := 0
+		var cover := 0
+		for x in range(-21, 22):
+			for z in range(-21, 22):
+				if Vector2(x, z).length() < 20.8 and not land.nav.is_point_solid(Vector2i(x, z)):
+					open += 1
+					cover += int(land.covered(Vector3(x, 0, z)))
+		var seen := 0
+		var tries := 0
+		var far := 0.0
+		for i in 1500:       # how far you can see between two random open spots, walls only
+			var a := land.open_near(Vector2.from_angle(randf() * TAU) * sqrt(randf()) * 20.0)
+			var b := land.open_near(Vector2.from_angle(randf() * TAU) * sqrt(randf()) * 20.0)
+			if a != b:
+				tries += 1
+				if land.sees(Vector3(a.x, land.ground(a.x, a.y) + 1.4, a.y), Vector3(b.x, land.ground(b.x, b.y) + 1.4, b.y)):
+					seen += 1
+		var lost := 0
+		var home := land.from_hill(Vector2(0, Bot.FOOT))
+		for h in land.hides:
+			var way := land.path(Vector3(home.x, 0, home.y), h)
+			if way.is_empty() or way[-1].distance_to(h) > 4.0:
+				lost += 1
+			else:
+				for i in range(1, way.size()):
+					far += way[i].distance_to(way[i - 1])
+		print("MAP %s: open %d m2, in cover %d%%, clear views %d%%, hiding spots %d (unreachable %d), average walk %.1f m" % [Land.NAMES[k], open, cover * 100 / maxi(1, open), seen * 100 / maxi(1, tries), land.hides.size(), lost, far / maxf(1.0, land.hides.size() - lost)])
+		if args.tour == "1":
+			continue
+		_close_menu()
+		stage_dino = null
+		player.hide()
+		player.hud.visible = false
+		var cam := Camera3D.new()
+		cam.fov = 72
+		add_child(cam)
+		cam.current = true
+		var mid := Vector3(land.hill.x, 0, land.hill.y)
+		var ramp := land.from_hill(Vector2(0.5, 15.5))
+		var side := land.from_hill(Vector2(10.5, 0.4))
+		var top := land.from_hill(Vector2(1.6, 2.6))
+		var fall: Array = land.get_child(0).mesh.get_meta("fall")
+		var pool: Array = land.get_child(0).mesh.get_meta("pool")
+		var f := Vector3(fall[0][0], 2.6, fall[0][2])
+		var back := (Vector3(pool[0], 0, pool[1]) - f)
+		back.y = 0
+		back = back.normalized()
+		var d := _pose(0, Vector3(side.x, 0, side.y), land.hill.z + 1.0)
+		var shots := [[Vector3(ramp.x, 2.6, ramp.y), mid + Vector3.UP * 2.0], [Vector3(side.x, 1.7, side.y) + (Vector3(side.x, 0, side.y) - mid).normalized() * 4.5, mid + Vector3.UP * 1.2], [f + back * 10.5 + Vector3.UP * 0.4, f],
+			[Vector3(top.x, 5.4, top.y), Vector3(-mid.x * 2.0, 2.0, -mid.z * 2.0) + back * -9.0], [Vector3(3.6, 2.2, 11.0) if k == 1 else Vector3(-mid.x, 2.0, -mid.z + 9.0), Vector3(9.6, 1.2, 10.2) if k == 1 else mid + Vector3.UP], [Vector3(0.1, 11.6, 0.1), Vector3(0, 0, -5)]]
+		d.position = Vector3(side.x, land.ground(side.x, side.y), side.y)
+		for i in shots.size():
+			cam.look_at_from_position(shots[i][0], shots[i][1])
+			await get_tree().create_timer(0.4).timeout
+			await _snap(args.tour + "/map%d_%d.png" % [k, i])
+			print("  view %d: %d triangles, %d draws" % [i, Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)])
+		d.queue_free()
+		cam.queue_free()
+		player.show()
+	get_tree().quit()
+
+## --skins=folder checks the level sums and unlocking, and pictures every skin on every dino.
+func _skin_test() -> void:
+	var ok := true
+	var total := 0
+	for l in range(1, 21):
+		total += Skins.need(l)
+	ok = ok and Skins.level(total) == 21 and Skins.level(total - 1) == 20 and Skins.level(0) == 1 and Skins.level(99) == 1 and Skins.level(100) == 2
+	print("SKIN 20 levels take %d XP. Good hide %d, caught early %d, seeker who found 3 of 4 %d, seeker who found all 4 %d" % [total, Skins.earned({"caught": 0, "hid": 180.0, "first": false}, true, 4), Skins.earned({"caught": 0, "hid": 20.0, "first": false}, false, 4), Skins.earned({"caught": 3, "hid": 0.0, "first": true}, false, 4), Skins.earned({"caught": 4, "hid": 0.0, "first": true}, true, 4)])
+	Prefs.xp = 0
+	Prefs.skins = [0, 0, 0, 0]
+	Prefs.worn = [0, 0, 0, 0]
+	ok = ok and Skins.ready() == 0 and not Skins.unlock(0, 1)
+	Prefs.xp = 100
+	ok = ok and Skins.ready() == 1 and Skins.unlock(0, 4) and Prefs.worn[0] == 4 and not Skins.unlock(1, 1) and not Skins.unlock(0, 4)
+	Prefs.xp = 999999
+	for sp in 4:
+		for k in range(1, 6):
+			if not Skins.owned(sp, k):
+				ok = ok and Skins.unlock(sp, k)
+	ok = ok and Skins.ready() == 0 and Skins.count() == 20
+	ok = ok and Skins.clean([9, -4, "x", 2, 7]) == [5, 0, 0, 2] and Skins.clean("no") == [0, 0, 0, 0]
+	print("SKIN checks: ", "ok" if ok else "WRONG")
+	Prefs.xp = 260
+	Prefs.skins = [16, 0, 0, 0]
+	Prefs.worn = [4, 0, 0, 0]
+	_go("home")
+	await get_tree().create_timer(1.5).timeout
+	await _snap(args.skins + "/home.png")
+	for id in [2, 3, 4]:
+		_add(id, ["MIGHTY FANG", "SNEAKY EGG", "TINY HORN"][id - 2])
+	_sync_dinos()
+	seekers = {2: true}
+	stats[2].first = true
+	for c in [["hiders", "won_hiders"], ["seeker", "won_seekers"]]:
+		winner = c[0]
+		_go("won")
+		won_t = 99.0
+		await get_tree().create_timer(0.7).timeout
+		await _snap(args.skins + "/%s.png" % c[1])
+	won_t = WON_SECS
+	await get_tree().create_timer(4.5).timeout
+	var still := page == "won"
+	await get_tree().create_timer(1.0).timeout
+	print("WINNER screen: ", "ok" if still and page == "results" else "WRONG")
+	got_xp = 130
+	_go("results")
+	await get_tree().create_timer(0.7).timeout
+	await _snap(args.skins + "/results.png")
+	seekers = {}
+	for id in [2, 3, 4]:
+		_drop(id)
+	_sync_dinos()
+	_go("home")
+	await get_tree().create_timer(0.5).timeout
+	_press("skins")
+	_press("skin_of:3")
+	_press("skin:2")
+	await get_tree().create_timer(1.5).timeout
+	await _snap(args.skins + "/page.png")
+	_press("skins_no")
+	_go("solo")
+	_press("maps")
+	await get_tree().create_timer(0.7).timeout
+	await _snap(args.skins + "/maps.png")
+	_close_menu()
+	menu.visible = false
+	player.hud.visible = false
+	player.dino.hide()
+	var cam := Camera3D.new()
+	cam.fov = 32
+	add_child(cam)
+	cam.current = true
+	for sp in 4:
+		var row := []
+		for k in range(1, 6):
+			var d := DinoModel.new()
+			add_child(d)
+			d.build(sp)
+			d.set_skin(k)
+			d.set_team(Species.GREEN_SKIN if k % 2 == 1 else Species.RED_SKIN, Species.TINT[sp], 0.0)
+			d.position = Vector3(((k - 1) % 3 - 1) * 3.6 + (1.8 if k > 3 else 0.0), 40 - (k - 1) / 3 * 2.9, 0)
+			d.rotation.y = PI / 2 - 0.25
+			d.scale = Vector3.ONE * [1.15, 0.95, 1.1, 0.62][sp]
+			d.animate(0.02, 0.0, false, Basis.IDENTITY, Vector3.INF, Vector3.INF, 0.0)
+			row.append(d)
+		cam.look_at_from_position(Vector3(0, 40.6, 10), Vector3(0, 39.6, 0))
+		await get_tree().create_timer(0.4).timeout
+		await _snap(args.skins + "/dino%d.png" % sp)
+		for d in row:
+			d.queue_free()
 	get_tree().quit()

@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/logo.png" width="420" alt="Dino Tag"></p>
 
-Hide-and-seek tag with dinosaurs, in a jungle dome. Meta Quest headsets and Windows PCs play together on the same wifi. Up to 6 players, plus a computer seeker if you want one. CPU dinos can fill the empty places.
+Hide-and-seek tag with dinosaurs, on three maps: a jungle, a volcano and a frozen valley. Meta Quest headsets and Windows PCs play together on the same wifi. Up to 6 players, plus a computer seeker if you want one. CPU dinos can fill the empty places.
 
 ![The home screen](docs/home.jpg)
 
@@ -22,7 +22,21 @@ Windows may say the app is from an unknown publisher: choose **More info**, then
 3. Pick your name on the home screen.
 4. One person chooses **Host game**. Everyone else chooses **Join game** and picks the room.
 5. While you wait for the host, choose **Explore the dome** to try the dinos and their moves. Tags there are just practice.
-5. The host picks how many players are in the dome, from 2 to 6. CPU dinos fill the places people don't, and step aside when a friend joins. The CPU seeker is one extra, so everyone can hide.
+6. The host picks how many players are in the dome, from 2 to 6. CPU dinos fill the places people don't, and step aside when a friend joins. The CPU seeker is one extra, so everyone can hide.
+7. The host picks the map too, or **Random** for a different one each round.
+
+## Maps
+![Jungle Dome, Volcano Badlands and Frozen Valley](docs/maps.jpg)
+All three are the same size, with the same amount of cover. The hill, the paths and the hiding places are in different spots on each.
+
+## Levels and skins
+- Every round earns XP. Hiding longer, never being found, catching dinos and winning as the first seeker all earn more.
+- **Each level unlocks one skin, and you choose which.** Every dino has five: camo, stars, lightning, poop and dino tracks.
+- Choose what each dino wears under **Skins** on the home screen, in the lobby or after a round. Everyone you play with sees it.
+- Skins are a darker shade of your dino's own colour, so green still means hiding and red still means seeking.
+- Levels are saved on each headset or PC.
+
+![The skins menu](docs/skins.jpg)
 
 ## Rules
 - **Green dinos hide, red dinos seek.** You get 15 seconds to hide, then the hunt lasts 3 minutes.

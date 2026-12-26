@@ -35,6 +35,7 @@ var prev_local := [Vector3.ZERO, Vector3.ZERO]
 var hand_vel := [Vector3.ZERO, Vector3.ZERO]
 var swing := 0.0
 var built_for := -1
+var built_skin := 0
 var claw_pos := [Vector3.ZERO, Vector3.ZERO]
 var pitch := 0.0
 var lunge := 0.0
@@ -255,7 +256,7 @@ func _process(delta: float) -> void:
 		cam.fov = lerpf(cam.fov, 80.0 + 8.0 * smoothstep(6.8, 9.0, dino.seen_speed), 1.0 - exp(-6.0 * delta))      # a rush of speed
 		if autoplay:
 			rotation.y = dino.yaw
-	if built_for != dino.species:
+	if built_for != dino.species or built_skin != dino.skins[dino.species]:
 		_build_hands()
 	if vr and not autoplay:
 		var off := cam.global_position - dino.global_position
@@ -343,6 +344,7 @@ func _place(delta: float) -> void:
 
 func _build_hands() -> void:
 	built_for = dino.species
+	built_skin = dino.skins[dino.species]
 	var flyer := dino.flyer()
 	for i in 2:
 		claws[i].visible = not flyer
@@ -350,6 +352,7 @@ func _build_hands() -> void:
 			var f := "res://assets/%s_fp" % Species.of(dino.species).file
 			claws[i].mesh = load(f + ".res")
 			claws[i].material_override = Geo.hide(f)
+			Skins.put(claws[i].material_override, built_skin, Skins.TILE_FP[dino.species])
 
 func show_picker() -> void:
 	Screens.picker(picker, dino.species, dino.color if dino.in_round else Color("ffb03a"))
@@ -382,7 +385,7 @@ func _hands(delta: float) -> void:
 		if claws[i].material_override:
 			var tc := (Species.RED_SKIN if dino.seeker else Species.GREEN_SKIN).srgb_to_linear()
 			claws[i].material_override.set_shader_parameter("team", Vector3(tc.r, tc.g, tc.b))
-			claws[i].material_override.set_shader_parameter("tint", 0.68 if dino.in_round else 0.0)
+			claws[i].material_override.set_shader_parameter("tint", Species.TINT[dino.species] if dino.in_round else 0.0)
 		lasers[i].visible = menu_open and vr
 		if lasers[i].visible:
 			var d := -hands[i].global_basis.z

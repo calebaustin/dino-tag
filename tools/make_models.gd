@@ -4,9 +4,13 @@ const IN := "res://art/out/"
 func _json(n: String) -> Dictionary:
 	return JSON.parse_string(FileAccess.get_file_as_string(IN + n + ".json"))
 func _init() -> void:
-	for n in ["raptor", "trike", "ptera", "rex", "raptor_fp", "trike_fp", "rex_fp"]:
+	var only := OS.get_cmdline_user_args()      # say "dinos" or a map to redo just that
+	for n in [] if not only.is_empty() and not "dinos" in only else ["raptor", "trike", "ptera", "rex", "raptor_fp", "trike_fp", "rex_fp"]:
 		_dino(n)
-	_world()
+	for w in [["world", "", "w"], ["world", "volcano/", "volcano"], ["world", "frost/", "frost"]]:
+		if not only.is_empty() and not w[2] in only:
+			continue
+		_world(w[1], w[2])
 	var no := FastNoiseLite.new()
 	no.frequency = 0.045
 	no.fractal_octaves = 5
@@ -38,16 +42,28 @@ func _dino(n: String) -> void:
 	var st := SurfaceTool.new()
 	st.create_from(tmp, 0)
 	st.generate_tangents()
-	var m := st.commit()
+	# where each point is on the standing dino, so skins stay put while it moves
+	var done := st.commit_to_arrays()
+	var at := PackedFloat32Array()
+	var way := PackedFloat32Array()
+	for i in (done[Mesh.ARRAY_VERTEX] as PackedVector3Array).size():
+		var q: Vector3 = done[Mesh.ARRAY_VERTEX][i]
+		var w: Vector3 = done[Mesh.ARRAY_NORMAL][i]
+		at.append_array([q.x, q.y, q.z])
+		way.append_array([w.x, w.y, w.z])
+	done[Mesh.ARRAY_CUSTOM0] = at
+	done[Mesh.ARRAY_CUSTOM1] = way
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, done, [], {}, (Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT))
 	m.set_meta("bones", j.bones)
 	m.set_meta("badge", j.badge if j.badge != null else [])
 	ResourceSaver.save(m, "res://assets/%s.res" % n, ResourceSaver.FLAG_COMPRESS)
 	for s in ["_col", "_nrm"]:
 		DirAccess.copy_absolute(ProjectSettings.globalize_path(IN + n + s + ".png"), ProjectSettings.globalize_path("res://assets/" + n + s + ".png"))
-func _world() -> void:
-	var j := _json("world")
+func _world(dir: String, tag: String) -> void:
+	var j := _json(dir + "world")
 	for n in j.meta:
-		var f := FileAccess.open(IN + n + ".bin", FileAccess.READ)
+		var f := FileAccess.open(IN + dir + n + ".bin", FileAccess.READ)
 		var v := int(j.meta[n].v)
 		var a := []
 		a.resize(Mesh.ARRAY_MAX)
@@ -66,8 +82,9 @@ func _world() -> void:
 		var m := ArrayMesh.new()
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 		if n == "ground":
-			for k in ["coll", "heights", "hide", "fall", "pool"]:
-				m.set_meta(k, j[k])
-		ResourceSaver.save(m, "res://assets/w_%s.res" % n, ResourceSaver.FLAG_COMPRESS)
+			for k in ["coll", "heights", "hide", "fall", "pool", "hill"]:
+				if j.has(k):
+					m.set_meta(k, j[k])
+		ResourceSaver.save(m, "res://assets/%s_%s.res" % [tag, n], ResourceSaver.FLAG_COMPRESS)
 	for n in ["ground", "stone", "sky"]:
-		DirAccess.copy_absolute(ProjectSettings.globalize_path(IN + n + ".png"), ProjectSettings.globalize_path("res://assets/w_" + n + ".png"))
+		DirAccess.copy_absolute(ProjectSettings.globalize_path(IN + dir + n + ".png"), ProjectSettings.globalize_path("res://assets/" + tag + "_" + n + ".png"))

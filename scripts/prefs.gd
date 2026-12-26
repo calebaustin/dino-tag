@@ -12,6 +12,10 @@ static var mouse := 1.0
 static var full := true
 static var dome := 4           # players in the dome, CPU players included
 static var voice := 1          # VoiceChat.OFF, OPEN or HOLD
+static var map := 0            # the host's last choice of map (3 is random)
+static var xp := 0
+static var skins := [0, 0, 0, 0]   # unlocked skins for each dino, one bit each
+static var worn := [0, 0, 0, 0]    # the skin each dino wears
 static var last_host := ""     # where the last game was, so it's tried first
 static var saving := true
 
@@ -25,6 +29,15 @@ static func load_all() -> void:
 	mouse = clampf(float(c.get_value("game", "mouse", 1.0)), 0.25, 3.0)
 	full = bool(c.get_value("game", "full", true))
 	dome = clampi(int(c.get_value("game", "dome", 4)), 2, 6)
+	map = clampi(int(c.get_value("game", "map", 0)), 0, 3)
+	xp = clampi(int(c.get_value("you", "xp", 0)), 0, 9999999)
+	var had: Variant = c.get_value("you", "skins", [])
+	for i in 4:
+		skins[i] = int(had[i]) & 62 if had is Array and had.size() == 4 and had[i] is int else 0
+	worn = Skins.clean(c.get_value("you", "worn", []))
+	for i in 4:
+		if not Skins.owned(i, worn[i]):
+			worn[i] = 0
 	last_host = str(c.get_value("game", "last_host", ""))
 	voice = clampi(int(c.get_value("game", "voice", 1 if OS.has_feature("android") else 2)), 0, 2)
 	if player_name == "":
@@ -36,8 +49,11 @@ static func save() -> void:
 		return
 	var c := ConfigFile.new()
 	c.set_value("you", "name", player_name)
-	for k in ["ring", "smooth_turn", "comfort", "mouse", "full", "dome", "voice", "last_host"]:
-		c.set_value("game", k, {"ring": ring, "smooth_turn": smooth_turn, "comfort": comfort, "mouse": mouse, "full": full, "dome": dome, "voice": voice, "last_host": last_host}[k])
+	c.set_value("you", "xp", xp)
+	c.set_value("you", "skins", skins)
+	c.set_value("you", "worn", worn)
+	for k in ["ring", "smooth_turn", "comfort", "mouse", "full", "dome", "voice", "last_host", "map"]:
+		c.set_value("game", k, {"ring": ring, "smooth_turn": smooth_turn, "comfort": comfort, "mouse": mouse, "full": full, "dome": dome, "voice": voice, "last_host": last_host, "map": map}[k])
 	c.save(FILE)
 
 ## Off, open microphone, or (with a keyboard) hold V.

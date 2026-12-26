@@ -78,6 +78,9 @@ func set_team(col: Color, tint: float, glowing: float) -> void:
 	mat.set_shader_parameter("tint", tint)
 	mat.set_shader_parameter("glowing", glowing)
 
+func set_skin(k: int) -> void:
+	Skins.put(mat, k, Skins.TILE[species])
+
 func _turn(n: String, q: Quaternion, k := 0.35) -> void:
 	if b.has(n):
 		var i: int = b[n]

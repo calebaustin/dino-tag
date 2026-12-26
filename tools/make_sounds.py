@@ -44,3 +44,23 @@ for _ in range(7):    # frogs
     for k in range(rng.integers(2,5)): t=T(.2); put(gl(t*0+f0)*np.clip(np.sin(2*np.pi*42*t),0,1)*np.sin(np.pi*t/.2),a+k*.33,pan,.06)
 for a,b,p in ((6,48,.2),(21,62,.85),(30,300,.6)): x=roar(1.8,b,19,.6); x=np.convolve(x,np.hanning(60)/30,"same"); put(x/np.abs(x).max(),a,p,.055)   # something big, far away
 save("jungle",np.stack([L,Rr],1),.8)
+# ---- the other two maps
+def loop(name,f): global L,Rr; L=np.zeros(n); Rr=np.zeros(n); f(); save(name,np.stack([L,Rr],1),.8)
+def both(x,sh=900): global L,Rr; L=L+x; Rr=Rr+np.roll(x,sh)
+def ember():
+    both(band(n,24,75)*.42*(1+.5*np.sin(2*np.pi*tt*3/D)),2100); both(band(n,140,620)*.08*(1+.6*np.sin(2*np.pi*tt*2/D)))
+    for _ in range(90): d=rng.uniform(.02,.06); t=T(d); put(band(len(t),900,7000)*np.exp(-t*90),rng.uniform(0,D),rng.uniform(.05,.95),rng.uniform(.03,.14))      # crackles
+    for a in (4,15,27): t=T(4.5); x=(gl(38+9*np.sin(2*np.pi*1.7*t))+1.6*band(len(t),30,110))*np.sin(np.pi*t/4.5)**1.5; put(x/np.abs(x).max(),a,rng.uniform(.3,.7),.33)      # the volcano grumbles
+    for _ in range(6): d=rng.uniform(1.,2.); t=T(d); put(band(len(t),2500,9000)*np.sin(np.pi*t/d)**2,rng.uniform(0,D),rng.uniform(.1,.9),.05)      # steam
+    for a,b,p in ((9,700,.2),(23,620,.85),(31,60,.5)): x=roar(1.3,b,40,.6); x=np.convolve(x,np.hanning(60)/30,"same"); put(x/np.abs(x).max(),a,p,.05)
+def cold():
+    for lo,hi,g,k,s in ((180,900,.20,2,900),(500,1500,.07,3,5200),(60,240,.12,1,300)): both(band(n,lo,hi)*g*(.45+.55*np.sin(2*np.pi*tt*k/D+s)**2),s)
+    w=gl(620+130*np.sin(2*np.pi*tt*2/D)+60*np.sin(2*np.pi*tt*5/D))*band(n,.3,2)*.035*(np.sin(2*np.pi*tt*2/D)>0)*np.abs(np.sin(2*np.pi*tt*2/D)); both(w,3000)      # wind singing in the frame
+    for _ in range(9): d=rng.uniform(.5,1.1); t=T(d); f=rng.uniform(160,420); put(gl(f*np.exp(-t*2.2)+60)*np.exp(-t*7)+.3*band(len(t),800,4000)*np.exp(-t*30),rng.uniform(0,D),rng.uniform(.1,.9),.07)      # ice creaking
+    for _ in range(26): t=T(.5); f=rng.uniform(2300,4600); put((gl(t*0+f)+.4*gl(t*0+f*2.76))*np.exp(-t*13),rng.uniform(0,D),rng.uniform(.05,.95),rng.uniform(.008,.022))      # tiny chimes
+    for a,b,p in ((12,54,.25),(27,300,.8)): x=roar(1.9,b,17,.7); x=np.convolve(x,np.hanning(80)/40,"same"); put(x/np.abs(x).max(),a,p,.05)
+loop("volcano",ember); loop("frost",cold)
+m=SR*8; x=band(m,35,260)*.5+band(m,1500,6000)*.05
+for _ in range(44):      # slow, thick bubbles
+    d=rng.uniform(.12,.3); t=T(d); i=(int(rng.uniform(0,m))+np.arange(len(t)))%m; x[i]+=gl(70+190*(t/d)**2)*np.sin(np.pi*t/d)*rng.uniform(.2,.6)
+save("lava",x,.8)
