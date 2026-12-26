@@ -10,6 +10,7 @@ static var smooth_turn := false
 static var comfort := true
 static var mouse := 1.0
 static var full := true
+static var dome := 4           # players in the dome, CPU players included
 static var saving := true
 
 static func load_all() -> void:
@@ -21,6 +22,7 @@ static func load_all() -> void:
 	comfort = bool(c.get_value("game", "comfort", true))
 	mouse = clampf(float(c.get_value("game", "mouse", 1.0)), 0.25, 3.0)
 	full = bool(c.get_value("game", "full", true))
+	dome = clampi(int(c.get_value("game", "dome", 4)), 2, 6)
 	if player_name == "":
 		player_name = surprise()
 		save()
@@ -30,8 +32,8 @@ static func save() -> void:
 		return
 	var c := ConfigFile.new()
 	c.set_value("you", "name", player_name)
-	for k in ["ring", "smooth_turn", "comfort", "mouse", "full"]:
-		c.set_value("game", k, {"ring": ring, "smooth_turn": smooth_turn, "comfort": comfort, "mouse": mouse, "full": full}[k])
+	for k in ["ring", "smooth_turn", "comfort", "mouse", "full", "dome"]:
+		c.set_value("game", k, {"ring": ring, "smooth_turn": smooth_turn, "comfort": comfort, "mouse": mouse, "full": full, "dome": dome}[k])
 	c.save(FILE)
 
 static func surprise() -> String:

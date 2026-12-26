@@ -101,6 +101,7 @@ func animate(delta: float, speed: float, air: bool, head_rot: Basis, lh: Vector3
 	var amt := clampf(speed / 3.0, 0.0, 1.0)
 	var t := Time.get_ticks_msec() * 0.001
 	var fly := species == Species.PTERA
+	var dash := 0.0 if fly else smoothstep(6.6, 8.6, speed)      # sprinting, charging or lunging: stretched out low
 	# arms up on the ground means a flyer is about to go
 	var ready_ := fly and not air and lh != Vector3.INF and rh != Vector3.INF and minf(lh.y, rh.y) > (at["wingL"] as Vector3).y + 0.35
 	prep = maxf(0.0, prep - delta)
@@ -111,7 +112,7 @@ func animate(delta: float, speed: float, air: bool, head_rot: Basis, lh: Vector3
 	var tuck := 1.0 - absf(up)
 	var bob: float = absf(sin(phase)) * 0.045 * STRIDE[species] * amt + sin(t * 1.8) * 0.008
 	skel.set_bone_pose_position(b["body"], at["body"] + Vector3(0, bob - crouch * float(DEPTH[species]), 0))
-	_turn("body", Quaternion.from_euler(Vector3(((up * (0.34 if fly else 0.24) - 0.03) if air else crouch * (0.16 if prep > 0.0 or ready_ else -0.1)) - amt * 0.05, 0, sin(phase) * 0.035 * amt)))
+	_turn("body", Quaternion.from_euler(Vector3(((up * (0.34 if fly else 0.24) - 0.03) if air else crouch * (0.16 if prep > 0.0 or ready_ else -0.1)) - amt * 0.05 - dash * (0.06 if species == Species.TRIKE else 0.2), 0, sin(phase) * 0.035 * amt)))
 	if species == Species.TRIKE:
 		for l in [["fhipL", "fkneeL", 0.0], ["fhipR", "fkneeR", PI], ["bhipL", "bkneeL", PI + 0.5], ["bhipR", "bkneeR", 0.5]]:
 			var ph: float = phase + l[2]
@@ -149,7 +150,7 @@ func animate(delta: float, speed: float, air: bool, head_rot: Basis, lh: Vector3
 	var e := hq.get_euler()
 	e = Vector3(clampf(e.x, -0.9, 0.8), clampf(e.y, -1.1, 1.1), clampf(e.z, -0.5, 0.5))
 	var toss := smoothstep(0.0, 0.25, roar) * 0.3      # head up to roar
-	e.x += toss - crouch * 0.12
+	e.x += toss - crouch * 0.12 + dash * (-0.55 if species == Species.TRIKE else 0.16)      # horns down, or eyes on the prey
 	_turn("neck", Quaternion.from_euler(e * 0.45), 0.4)
 	_turn("head", Quaternion.from_euler(e * 0.55), 0.4)
 	roar = maxf(0.0, roar - delta)

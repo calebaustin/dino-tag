@@ -25,9 +25,15 @@ var head_rot := Basis.IDENTITY   # relative to the body
 var lh := Vector3.INF            # hand positions relative to the body
 var rh := Vector3.INF
 var cooldown := 0.0
-var slow := 0.0
-var charge := 0.0
-var pounce := 0.0
+var hold := false                # special move button is down
+var sprinting := false
+var winded := false              # ran out of breath; must recover a little first
+var power := 0.0                 # T-Rex winding up a lunge, 0..1
+var beat := 0.0
+var biting := 0.0                # mid-lunge
+var charge := 0.0                # triceratops at full tilt
+var charge_dir := Vector3.FORWARD
+var flung := 0.0
 var stamina := 1.0
 var shift_t := 0.0               # just transformed: can't tag or be tagged
 var air := false
@@ -125,8 +131,7 @@ func set_species(s: int, effect := true) -> void:
 	model.visible = not first_person or s == Species.PTERA   # flyers see their own wings
 	model.position.z = 0.0
 	set_team(seeker, in_round)
-	charge = 0.0
-	windup = 0.0
+	halt()
 	stamina = 1.0
 	if effect:
 		shift_t = 0.7
@@ -153,26 +158,69 @@ func dist_to(p: Vector3) -> float:
 	var q := global_position + Vector3.UP * clampf(p.y - global_position.y, 0.25, top)
 	return p.distance_to(q)
 
+## Drop whatever move is under way.
+func halt() -> void:
+	charge = 0.0
+	windup = 0.0
+	power = 0.0
+	biting = 0.0
+	sprinting = false
+	winded = false
+
+## A charging triceratops or lunging T-Rex tags with its whole body.
+func ramming() -> bool:
+	return charge > 0.0 or biting > 0.0
+
+## Moves that start with one press. The raptor's and T-Rex's are held: see _held_moves.
 func use_ability() -> bool:
 	if cooldown > 0.0 or shift_t > 0.0 or frozen > 0.0:
 		return false
 	match species:
-		Species.RAPTOR:
-			_wind("pounce", 0.1)
 		Species.TRIKE:
-			charge = 1.5
-			bumped.clear()
-			ability_used.emit("charge")
+			if charge > 0.0 or windup > 0.0 or not is_on_floor():
+				return false
+			_wind("charge", 0.3)
+			return true
 		Species.PTERA:
 			if is_on_floor() and stamina >= 0.1:
 				if windup <= 0.0:
 					_wind("takeoff", 0.24)
 				return true
 			return flap(1.0)
+	return false
+
+func _held_moves(delta: float) -> void:
+	biting = maxf(0.0, biting - delta)
+	match species:
+		Species.RAPTOR:
+			var go := hold and not winded and frozen <= 0.0 and wish.length() > 0.2
+			if go and not sprinting and cooldown <= 0.0:
+				cooldown = info().cool
+				ability_used.emit("sprint")
+			sprinting = go
+			if go:
+				stamina = maxf(0.0, stamina - delta / Species.SPRINT_SECS)
+				winded = stamina <= 0.0
+			else:
+				stamina = minf(1.0, stamina + delta / Species.BREATH_SECS)
+				winded = winded and stamina < 0.35
 		Species.REX:
-			ability_used.emit("stomp")
-	cooldown = info().cool
-	return true
+			if frozen > 0.0:
+				power = 0.0
+			elif hold and (power > 0.0 or (cooldown <= 0.0 and shift_t <= 0.0 and windup <= 0.0 and is_on_floor())):
+				beat -= delta
+				if power <= 0.0 or beat <= 0.0:      # keeps friends seeing the crouch for as long as you hold it
+					ability_used.emit("prep_lunge" if power <= 0.0 else "prep_hold")
+					beat = 0.35
+				power = minf(1.0, power + delta / Species.LUNGE_SECS)
+			elif power > 0.0:
+				var flat := Vector3(aim.x, 0, aim.z).normalized()
+				velocity = flat * lerpf(8.0, 15.0, power) + Vector3.UP * lerpf(2.4, 3.8, power)
+				power = 0.0
+				flung = 0.6
+				biting = 0.6
+				cooldown = info().cool
+				ability_used.emit("lunge")
 
 const JUMP := [6.6, 4.8, 0.0, 5.4]
 
@@ -180,7 +228,7 @@ const JUMP := [6.6, 4.8, 0.0, 5.4]
 func jump() -> bool:
 	if species == Species.PTERA:
 		return use_ability()
-	if air_t > 0.12 or windup > 0.0 or shift_t > 0.3 or frozen > 0.0:
+	if charge > 0.0 or power > 0.0 or air_t > 0.12 or windup > 0.0 or shift_t > 0.3 or frozen > 0.0:
 		return false
 	_wind("jump", 0.09)
 	return true
@@ -193,12 +241,13 @@ func _wind(kind: String, secs: float) -> void:
 func _leap() -> void:
 	var flat := Vector3(aim.x, 0, aim.z).normalized()
 	match wind_kind:
-		"pounce":
-			velocity = flat * 10.5 + Vector3.UP * (5.2 + clampf(aim.y, -0.2, 0.7) * 5.0)
-			pounce = 0.6
-			ability_used.emit("pounce")
+		"charge":
+			charge = 6.0
+			charge_dir = flat
+			bumped.clear()
+			ability_used.emit("charge")
 		"jump":
-			velocity.y = JUMP[species] * (0.7 if slow > 0.0 else 1.0)
+			velocity.y = JUMP[species]
 			ability_used.emit("jump")
 		"takeoff":
 			flap(1.0)
@@ -218,16 +267,41 @@ func flap(power: float) -> bool:
 
 func push(v: Vector3) -> void:
 	velocity = v
-	pounce = 0.5
+	flung = 0.5
+
+## Has the charge run into something solid? Glancing off the side of a tree doesn't count.
+func _crash_check() -> void:
+	var into := Vector3.ZERO
+	for i in get_slide_collision_count():
+		var n := get_slide_collision(i).get_normal()
+		var flat := Vector3(n.x, 0, n.z).normalized()
+		if n.y < 0.6 and flat.dot(charge_dir) < -0.75:
+			into = flat
+	var out := Vector3(global_position.x, 0, global_position.z)
+	if out.length() > Jungle.R - 0.45 and out.normalized().dot(charge_dir) > 0.3:
+		into = -out.normalized()
+	if into == Vector3.ZERO and charge < 5.6 and get_real_velocity().length() < 3.0:      # wedged
+		into = -charge_dir
+	if into == Vector3.ZERO:
+		if charge <= 0.0:
+			cooldown = info().cool
+		return
+	charge = 0.0
+	velocity = into * 4.0 + Vector3.UP * 2.0
+	flung = 0.4
+	frozen = Species.CRASH_SECS
+	cooldown = info().cool
+	ability_used.emit("crash")
 
 func simulate(delta: float) -> void:
 	var s := info()
 	cooldown = maxf(0.0, cooldown - delta)
-	slow = maxf(0.0, slow - delta)
-	charge = maxf(0.0, charge - delta)
-	pounce = maxf(0.0, pounce - delta)
+	flung = maxf(0.0, flung - delta)
 	var floor_now := is_on_floor()
-	var speed: float = s.speed * (0.45 if slow > 0.0 else 1.0)
+	_held_moves(delta)
+	var speed: float = Species.SPRINT_SPEED if sprinting else s.speed
+	if power > 0.0:
+		speed *= 0.45     # creeping forward, coiled
 	if seeker and in_round:
 		speed *= 1.06     # seekers get a small edge
 	frozen = maxf(0.0, frozen - delta)
@@ -241,25 +315,31 @@ func simulate(delta: float) -> void:
 	if frozen > 0.0:
 		speed = 0.0
 		charge = 0.0
-	var goal := wish.limit_length(1.0) * speed
+	var goal := (wish.normalized() if sprinting else wish.limit_length(1.0)) * speed
 	var acc: float = s.accel
 	var grav: float = s.gravity
 	if species == Species.PTERA:
 		if floor_now:
 			stamina = minf(1.0, stamina + delta * 0.45)
 		else:
-			goal = wish.limit_length(1.0) * Species.AIR_SPEED * (0.5 if slow > 0.0 else 1.0)
+			goal = wish.limit_length(1.0) * Species.AIR_SPEED
 			acc = 7.5
 			if velocity.y < 0.0:
 				grav = 3.0
-	if charge > 0.0:
-		var flat := Vector3(aim.x, 0, aim.z).normalized()
-		goal = flat * 10.0
+	var charging := charge > 0.0
+	if charging:
+		charge = maxf(0.0, charge - delta)
+		var turn := charge_dir.signed_angle_to(Vector3(aim.x, 0, aim.z).normalized(), Vector3.UP)
+		charge_dir = charge_dir.rotated(Vector3.UP, clampf(turn, -Species.CHARGE_STEER * delta, Species.CHARGE_STEER * delta))
+		goal = charge_dir * Species.CHARGE_SPEED
 		acc = 26.0
-	elif pounce > 0.0 and not floor_now:
+	elif flung > 0.0 and not floor_now:
 		acc = 1.5
 	var h := Vector3(velocity.x, 0, velocity.z)
-	if floor_now and charge <= 0.0 and (goal.length() < h.length() * 0.95 or goal.dot(h) < 0.0):
+	if floor_now and biting > 0.0 and biting < 0.5:      # claws dig in as a lunge lands
+		h *= 0.45
+		biting = 0.0
+	if floor_now and not charging and (goal.length() < h.length() * 0.95 or goal.dot(h) < 0.0):
 		acc = maxf(acc * 2.2, 26.0)      # feet grip when you stop or turn back, so nobody slides past a hiding spot
 	h = h.move_toward(goal, acc * delta)
 	velocity = Vector3(h.x, velocity.y - grav * delta, h.z)
@@ -268,6 +348,8 @@ func simulate(delta: float) -> void:
 	move_and_slide()
 	air = not is_on_floor()
 	_keep_inside()
+	if charging:
+		_crash_check()
 
 func _keep_inside() -> void:
 	var p := global_position
@@ -347,7 +429,7 @@ func _listen(delta: float) -> void:
 	burst = maxf(0.0, burst - delta * 0.9)
 	var n := 0.0
 	if seen_speed > 0.4:
-		n = (0.05 + 0.75 * smoothstep(2.2, 5.6, seen_speed)) * float(LOUD[species]) * (1.2 if leafy and not air else 1.0)
+		n = (0.05 + 0.75 * smoothstep(2.2, 5.6, seen_speed) + 0.35 * smoothstep(6.8, 8.6, seen_speed)) * float(LOUD[species]) * (1.2 if leafy and not air else 1.0)
 	if air:
 		n *= 0.5
 	noise = clampf(maxf(n, burst), 0.0, 1.0)

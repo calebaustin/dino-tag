@@ -26,6 +26,9 @@ var vignette: ShaderMaterial
 var base_height := 1.6
 var calibrated := 0.0
 var msg_t := 0.0
+var special := false         # trigger or right mouse button held for a special move
+var hum := 0.0
+var was_winded := false
 var turn_ready := true
 var prev_local := [Vector3.ZERO, Vector3.ZERO]
 var hand_vel := [Vector3.ZERO, Vector3.ZERO]
@@ -143,6 +146,7 @@ func _button(b: String, i: int) -> void:
 			if menu_open:
 				clicked.emit(hands[i].global_position, -hands[i].global_basis.z)
 			elif dino:
+				special = true
 				_ability(i)
 		"by_button": cycle.emit(1 if i == 1 else -1)
 		"ax_button":
@@ -157,6 +161,22 @@ func _button(b: String, i: int) -> void:
 func calibrate() -> void:
 	if vr:
 		base_height = clampf(cam.position.y, 0.6, 2.2)
+
+## Raptors sprint and T-Rexes wind up for as long as you hold the button.
+func _hold_special(delta: float) -> void:
+	if vr:
+		special = special and (hands[0].is_button_pressed("trigger_click") or hands[1].is_button_pressed("trigger_click"))
+	else:
+		special = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) if not testing else special
+	dino.hold = special and can_move and not menu_open
+	hum -= delta
+	if dino.power > 0.0 and hum <= 0.0:       # feel it build, then a firm buzz at full power
+		hum = 0.1
+		buzz(0.75 if dino.power >= 1.0 else 0.1 + 0.3 * dino.power, 0.06)
+	if dino.winded and not was_winded:
+		say("OUT OF BREATH", Color("ffb03a"), 1.0)
+		buzz(0.5, 0.2)
+	was_winded = dino.winded
 
 func _ability(i: int) -> void:
 	if not can_move or autoplay:
@@ -225,6 +245,7 @@ func _process(delta: float) -> void:
 			_ability(1)      # hold to keep flapping
 		cam.position = Vector3(0, base_height, 0)
 		cam.rotation = Vector3(pitch, 0, 0)
+		cam.fov = lerpf(cam.fov, 80.0 + 8.0 * smoothstep(6.8, 9.0, dino.seen_speed), 1.0 - exp(-6.0 * delta))      # a rush of speed
 		if autoplay:
 			rotation.y = dino.yaw
 	if built_for != dino.species:
@@ -239,6 +260,7 @@ func _process(delta: float) -> void:
 		dino.wish = _wish(delta) if can_move else Vector3.ZERO
 		dino.aim = look()
 		dino.yaw = atan2(cam.global_basis.z.x, cam.global_basis.z.z)
+		_hold_special(delta)
 		if vr:
 			_flap_check()
 		dino.simulate(delta)

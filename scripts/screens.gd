@@ -21,26 +21,31 @@ static func home(p: VRPanel, who: String, note: String, version: String) -> void
 	p.text(note if note != "" else "Everyone needs to be on the same wifi", Rect2(60, 846, 880, 84), 30, Color("ffd23a") if note != "" else SOFT)
 	p.text("v" + version, Rect2(800, 936, 150, 40), 22, Color("7f927f"), HORIZONTAL_ALIGNMENT_RIGHT)
 
-## The waiting room. rows: {name, sp, tag, me} for each person.
-static func lobby(p: VRPanel, room: String, rows: Array, host: bool, cpu: bool, hiders: int, note: String) -> void:
+## The waiting room. rows: {name, sp, tag, me, cpu} for each player.
+static func lobby(p: VRPanel, room: String, rows: Array, host: bool, cpu: bool, most: int, note: String) -> void:
 	p.clear()
 	p.card(Rect2(8, 8, 984, 984))
 	p.text(room, Rect2(40, 28, 920, 84), 58, LIME, HORIZONTAL_ALIGNMENT_CENTER, true)
-	p.text("%d of 4 players" % rows.size(), Rect2(40, 106, 920, 40), 28, SOFT)
-	for i in 4:
-		var r := Rect2(50 + (i % 2) * 460, 160 + (i / 2) * 156, 440, 142)
+	var bots := rows.filter(func(x): return x.cpu).size()
+	var people := rows.size() - bots
+	p.text("%d %s, %d CPU" % [people, "person" if people == 1 else "people", bots] + (" and the CPU seeker" if cpu else ""), Rect2(40, 106, 920, 40), 28, SOFT)
+	for i in most:
+		var r := Rect2(50 + (i % 2) * 460, 156 + (i / 2) * 108, 440, 98)
 		if i < rows.size():
 			var it: Dictionary = rows[i]
 			p.card(r, Color(1, 1, 1, 0.09 if it.me else 0.05), LIME, 3 if it.me else 0)
-			p.picture("res://assets/face_%s.png" % Species.of(it.sp).file, Rect2(r.position + Vector2(8, 12), Vector2(160, 118)))
-			p.text(it.name, Rect2(r.position.x + 170, r.position.y + 26, 264, 50), 32, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, true)
-			p.text(it.tag, Rect2(r.position.x + 170, r.position.y + 76, 264, 40), 24, LIME if it.me else SOFT, HORIZONTAL_ALIGNMENT_LEFT)
+			p.picture("res://assets/face_%s.png" % Species.of(it.sp).file, Rect2(r.position + Vector2(8, 6), Vector2(120, 86)))
+			p.text(it.name, Rect2(r.position.x + 138, r.position.y + 10, 296, 46), 32, SOFT if it.cpu else Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, true)
+			p.text(it.tag, Rect2(r.position.x + 138, r.position.y + 54, 296, 34), 23, LIME if it.me else SOFT, HORIZONTAL_ALIGNMENT_LEFT)
 		else:
 			p.card(r, Color(0, 0, 0, 0.18), Color("3c4d41"), 3)
-			p.text("Open spot", r, 28, Color("8fa194"))
+			p.text("Open spot", r, 26, Color("8fa194"))
 	if host:
-		p.button("cpu", "CPU SEEKER: %s" % ("ON" if cpu else "OFF"), Rect2(50, 486, 440, 88), false, 32)
-		p.button("bots", "CPU HIDERS: %d" % hiders, Rect2(510, 486, 440, 88), false, 32)
+		p.button("cpu", "CPU SEEKER: %s" % ("ON" if cpu else "OFF"), Rect2(50, 492, 380, 84), false, 30)
+		p.button("fewer", "-", Rect2(450, 492, 92, 84), false, 48)
+		p.text("%d PLAYERS" % rows.size(), Rect2(546, 494, 308, 46), 34, Color("ffd23a"), HORIZONTAL_ALIGNMENT_CENTER, true)
+		p.text("CPU fills empty places", Rect2(546, 540, 308, 34), 21, SOFT)
+		p.button("more", "+", Rect2(858, 492, 92, 84), false, 48)
 		p.text(note, Rect2(60, 580, 880, 76), 28, SOFT)
 		p.button("start", "START ROUND", Rect2(50, 664, 900, 124), true, 52)
 		p.button("close", "LOOK AROUND", Rect2(50, 808, 440, 88), false, 34)
@@ -115,15 +120,17 @@ static func results(p: VRPanel, won: String, rows: Array, can_leave: bool) -> vo
 	for c in [["DINO", 70, 300, HORIZONTAL_ALIGNMENT_LEFT], ["THIS ROUND", 390, 300, HORIZONTAL_ALIGNMENT_LEFT], ["CAUGHT", 690, 130, HORIZONTAL_ALIGNMENT_CENTER], ["WINS", 830, 110, HORIZONTAL_ALIGNMENT_CENTER]]:
 		p.text(c[0], Rect2(c[1], 196, c[2], 40), 24, LIME, c[3])
 	var y := 244.0
+	var tall := minf(92.0, 500.0 / maxi(1, rows.size()))      # up to seven dinos
+	var h := tall - 10.0
 	for r in rows:
-		p.card(Rect2(44, y, 912, 82), Color(1, 1, 1, 0.1 if r.me else 0.045), LIME, 3 if r.me else 0)
-		var d := p.card(Rect2(62, y + 29, 24, 24), r.col, r.col, 0)
+		p.card(Rect2(44, y, 912, h), Color(1, 1, 1, 0.1 if r.me else 0.045), LIME, 3 if r.me else 0)
+		var d := p.card(Rect2(62, y + h * 0.5 - 12, 24, 24), r.col, r.col, 0)
 		d.add_theme_stylebox_override("panel", VRPanel.box(r.col, 12))
-		p.text(r.name, Rect2(104, y, 280, 82), 36, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
-		p.text(r.did, Rect2(390, y, 300, 82), 30, r.col.lightened(0.3), HORIZONTAL_ALIGNMENT_LEFT)
-		p.text(str(r.caught), Rect2(690, y, 130, 82), 38)
-		p.text(str(r.wins), Rect2(830, y, 110, 82), 38, Color("ffd23a"))
-		y += 92
+		p.text(r.name, Rect2(104, y, 280, h), 36, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
+		p.text(r.did, Rect2(390, y, 300, h), 30, r.col.lightened(0.3), HORIZONTAL_ALIGNMENT_LEFT)
+		p.text(str(r.caught), Rect2(690, y, 130, h), 38)
+		p.text(str(r.wins), Rect2(830, y, 110, h), 38, Color("ffd23a"))
+		y += tall
 	p.button("again", "PLAY AGAIN", Rect2(120, 752, 760, 104), true)
 	p.button("settings" if can_leave else "leave", "GAME SETUP" if can_leave else "LEAVE GAME", Rect2(120, 872, 760, 86))
 
@@ -137,11 +144,11 @@ static func controls(p: VRPanel, vr: bool) -> void:
 		p.root.add_child(a)
 	else:
 		var y := 100.0
-		for k in [["W A S D", "Run"], ["MOUSE", "Look around"], ["LEFT CLICK", "Swipe your claws to tag"], ["SHIFT", "Sneak: quiet steps"], ["SPACE", "Jump (hold to fly)"], ["RIGHT CLICK", "Special move"], ["Q / E  or  WHEEL", "Change dino"], ["1  2  3  4", "Pick a dino"], ["R", "Roar"], ["ESC", "Menu"], ["F11", "Full screen on or off"]]:
+		for k in [["W A S D", "Run"], ["MOUSE", "Look around"], ["LEFT CLICK", "Swipe your claws to tag"], ["SHIFT", "Sneak: quiet steps"], ["SPACE", "Jump (hold to fly)"], ["RIGHT CLICK", "Special move (some you hold)"], ["Q / E  or  WHEEL", "Change dino"], ["1  2  3  4", "Pick a dino"], ["R", "Roar"], ["ESC", "Menu"], ["F11", "Full screen on or off"]]:
 			p.text(k[0], Rect2(60, y, 380, 46), 30, Color("ff9a3c"), HORIZONTAL_ALIGNMENT_RIGHT)
 			p.text(k[1], Rect2(480, y, 480, 46), 30, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
 			y += 39
-	p.text("RUN: left stick, or squeeze both grips and pump your arms\nSNEAK: push the stick gently    FLY: arms up, then flap\nTAG: be a seeker and touch a dino with your claws" if vr else "You can play with Quest headsets on the same wifi.\nOne of you hosts, and everyone else joins.", Rect2(60, 545, 880, 130), 29, SOFT)
+	p.text("RUN: left stick, or squeeze both grips and pump your arms\nSNEAK: push the stick gently    FLY: arms up, then flap\nRAPTOR: hold trigger to sprint    T-REX: hold, let go to lunge\nTRICERATOPS: trigger to charge    TAG: touch with claws" if vr else "RAPTOR: hold to sprint    T-REX: hold, let go to lunge\nTRICERATOPS: click to charge until you hit something", Rect2(40, 540, 920, 144), 24 if vr else 27, SOFT)
 
 static func rules(p: VRPanel) -> void:
 	p.clear()
@@ -178,19 +185,19 @@ static func picker(p: VRPanel, cur: int, team: Color) -> void:
 				p.text(["SPEED", "REACH", "ESCAPE"][b], Rect2(r.position.x + 12 + b * 70, r.end.y - 36, 70, 24), 14, SOFT)
 	var c2: Dictionary = Species.of(cur)
 	p.card(Rect2(150, 284, 700, 62), Color(0.05, 0.09, 0.07, 0.94), team, 3)
-	p.text((c2.hint as String).replace("Trigger:", "Right click:").replace("Flap your arms.", "Hold Space to fly.") if pc else c2.hint, Rect2(150, 284, 700, 62), 30)
+	p.text((c2.hint as String).replace("Hold trigger", "Hold right click").replace("Trigger:", "Right click:").replace("Flap your arms.", "Hold Space to fly.") if pc else c2.hint, Rect2(150, 284, 700, 62), 30)
 
 static func strip(p: VRPanel, clock: String, hiders: int, seekers: int, note: String, seeking: bool, loud := 0) -> void:
 	p.clear()
 	p.card(Rect2(290, 6, 220, 84), Color(0.03, 0.05, 0.04, 0.9), Species.RED if seeking else Species.GREEN, 4)
 	p.text(clock, Rect2(290, 6, 220, 84), 54, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
-	for i in 5:
+	for i in hiders + seekers:
 		for s in 2:
 			var on := i < (hiders if s == 0 else seekers)
 			var c: Color = Species.GREEN if s == 0 else Species.RED
-			var x := 244 - i * 46 if s == 0 else 524 + i * 46
-			var d := p.card(Rect2(x, 31, 34, 34), c, c, 0)
-			d.add_theme_stylebox_override("panel", VRPanel.box(c if on else Color(0, 0, 0, 0.35), 17, 3, c.darkened(0.2)))
+			var x := 252 - i * 36 if s == 0 else 520 + i * 36
+			var d := p.card(Rect2(x, 34, 28, 28), c, c, 0)
+			d.add_theme_stylebox_override("panel", VRPanel.box(c if on else Color(0, 0, 0, 0.35), 14, 3, c.darkened(0.2)))
 	p.text(note, Rect2(0, 94, 800, 44), 32, Species.RED.lightened(0.35) if seeking else Species.GREEN.lightened(0.4))
 	# how much noise you are making
 	p.text("QUIET" if loud <= 1 else ("LOUD!" if loud >= 4 else "NOISE"), Rect2(190, 142, 150, 44), 30, SOFT if loud <= 1 else Color("ffb03a"), HORIZONTAL_ALIGNMENT_RIGHT)

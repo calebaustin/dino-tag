@@ -27,6 +27,7 @@ var hop := 0.0
 var swap_cd := 0.0
 var panic := 0.0
 var facing := Vector3.FORWARD
+var press := 0.0             # holding the special move button for this much longer
 
 func reset() -> void:
 	path = PackedVector2Array()
@@ -79,6 +80,7 @@ func _process(delta: float) -> void:
 	climb -= delta
 	panic -= delta
 	react -= delta
+	press -= delta
 	if think <= 0.0:
 		think = 0.2
 		_think()
@@ -138,7 +140,15 @@ func _process(delta: float) -> void:
 			want = me.y + 2.0
 		if me.y < want and dino.stamina > 0.15:
 			dino.use_ability()
+	dino.hold = press > 0.0
 	dino.simulate(delta)
+
+## Use this dino's signature move, for something about so far away.
+func _signature(dist: float) -> void:
+	match dino.species:
+		Species.RAPTOR: press = 1.6
+		Species.REX: press = 0.15 + 0.5 * clampf(dist / 6.5, 0.0, 1.0)
+		_: dino.use_ability()
 
 func _think() -> void:
 	if main.phase == main.Phase.LOBBY or main.phase == main.Phase.RESULTS:
@@ -180,7 +190,7 @@ func _hide() -> void:
 				panic = 3.5
 				go(_best_spot())
 				if randf() < 0.5:
-					dino.use_ability()
+					_signature(6.0)
 	if step >= path.size() and panic <= 0.0 and randf() < 0.004:
 		go(_best_spot())      # now and then, sneak somewhere new
 
@@ -227,7 +237,7 @@ func _seek() -> void:
 		if l < near and _can_see(d):
 			near = l
 			seen = d
-		elif not target and l > 2.5 and randf() < d.heard_from(l) * 0.16 * skill:
+		elif not target and l > 2.5 and randf() < d.heard_from(l) * 0.13 * skill:
 			go(Vector2(d.global_position.x + randf_range(-3, 3), d.global_position.z + randf_range(-3, 3)))   # heard running
 	if dino.flyer() and air_left == 0:
 		_swap([Species.RAPTOR, Species.REX].pick_random())
@@ -248,8 +258,8 @@ func _seek() -> void:
 		var aim_at := last_seen + (target.velocity * 0.3 if lost <= 0.0 else Vector3.ZERO)
 		go(Vector2(aim_at.x, aim_at.z), on_roof(last_seen))
 		var l2 := target.global_position.distance_to(me)
-		if l2 < 6.5 and l2 > 2.5 and randf() < 0.22 * skill and not dino.flyer():
-			dino.use_ability()
+		if l2 < 6.5 and l2 > 2.5 and randf() < 0.1 * skill and not dino.flyer() and press <= 0.0 and facing.dot((target.global_position - me).normalized()) > 0.9:
+			_signature(l2)
 		return
 	if step >= path.size() and not dino.flyer() and not on_roof(me) and randf() < 0.09:
 		go(Vector2([-2.2, 2.2].pick_random(), randf_range(-2.0, 2.0)), true)      # look on the temple roof too

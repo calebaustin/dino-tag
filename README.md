@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/logo.png" width="420" alt="Dino Tag"></p>
 
-Hide-and-seek tag with dinosaurs, in a jungle dome. Meta Quest headsets and Windows PCs play together on the same wifi. Up to 4 players, plus a computer seeker if you want one.
+Hide-and-seek tag with dinosaurs, in a jungle dome. Meta Quest headsets and Windows PCs play together on the same wifi. Up to 6 players, plus a computer seeker if you want one. CPU dinos can fill the empty places.
 
 ![The home screen](docs/home.jpg)
 
@@ -19,6 +19,7 @@ Windows may say the app is from an unknown publisher: choose **More info**, then
 2. Everyone needs the same version of the game.
 3. Pick your name on the home screen.
 4. One person chooses **Host game**. Everyone else chooses **Join game** and picks the room.
+5. The host picks how many players are in the dome, from 2 to 6. CPU dinos fill the places people don't, and step aside when a friend joins. The CPU seeker is one extra, so everyone can hide.
 
 ## Rules
 - **Green dinos hide, red dinos seek.** You get 15 seconds to hide, then the hunt lasts 3 minutes.
@@ -29,6 +30,16 @@ Windows may say the app is from an unknown publisher: choose **More info**, then
 
 ![A red seeker behind a green hider](docs/dinos.jpg)
 
+## Pick your dino
+| Dino | Best at | Signature move |
+|---|---|---|
+| **Raptor** | Outrunning | **Sprint.** Hold the button to run flat out for 3 seconds, then catch your breath |
+| **T-Rex** | Ambushing | **Lunge.** Hold to coil, let go to leap up to 7 m. The longer you hold, the farther you go. Ready again in about a second |
+| **Triceratops** | Bulldozing | **Full charge.** Runs straight ahead, knocking dinos aside, until it hits something solid. The crash leaves it dazed for a moment |
+| **Pteranodon** | Getting away | **Flight.** Only other flyers can tag it |
+
+A seeker's lunge or charge tags whoever it hits.
+
 ## Controls
 | | Quest | PC |
 |---|---|---|
@@ -37,7 +48,7 @@ Windows may say the app is from an unknown publisher: choose **More info**, then
 | Look or turn | Your head, right stick | Mouse |
 | Tag | Touch them with your claws | Left click, close up |
 | Jump | A | Space |
-| Special move | Trigger | Right click |
+| Special move | Trigger (hold for Raptor and T-Rex) | Right click (hold for Raptor and T-Rex) |
 | Fly (Pteranodon) | Raise both arms, then flap down | Hold Space |
 | Change dino | B or Y | Q, E, mouse wheel, or 1 to 4 |
 | Roar | X | R |

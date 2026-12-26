@@ -4,13 +4,14 @@ extends Node3D
 
 enum Phase { LOBBY, HIDE, SEEK, RESULTS }
 const PORT := 47770
-const MAX_PLAYERS := 4       # people. The CPU seeker is a fifth dino on top
+const MAX_PLAYERS := 6       # people and CPU players together. The CPU seeker is one more dino on top
+const CPU_NAMES := ["SPIKE", "ZIPP", "TAZ", "FERN", "BOOMER"]
 const ROUND := 180.0
 const HIDE_TIME := 15.0
 const SEEKER_BOT := -9
 const HOME := Vector3(-1.0, 0, 12.8)          # where you stand on the home screen
 const STAGE := Vector3(3.4, 0, 11.9)          # where the dinos show off
-const VERSION := "1.3"
+const VERSION := "1.4"
 
 var phase: int = Phase.LOBBY
 var clock := 0.0
@@ -23,7 +24,7 @@ var my_id := 1
 var online := false
 var room := ""
 var cpu_seeker := true
-var cpu_hiders := 0
+var dome := 4             # how many players the host wants; CPU players fill the places people don't
 var i_seek := false       # solo: which side you picked
 var turns := {}           # who has already been the first seeker
 
@@ -86,7 +87,7 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(func(): _leave("The host left the game."))
 	_start_xr()
 	Screens.pc = not player.vr
-	player.testing = args.has("auto") or args.has("shots") or args.has("rules") or args.has("moves") or args.has("jumps")
+	player.testing = args.has("auto") or args.has("shots") or args.has("rules") or args.has("moves") or args.has("jumps") or args.has("abilities")
 	if not player.vr:
 		player.setup_desktop()
 		if OS.has_feature("windows") and args.is_empty() and Prefs.full:
@@ -120,7 +121,7 @@ func _playing() -> bool:
 # ---------------------------------------------------------------- who's here
 
 func _add(id: int, who: String) -> void:
-	var used := roster.keys().filter(func(i): return (i > 0) == (id > 0)).map(func(i): return roster[i].slot)   # people are numbered 1-4
+	var used := roster.keys().filter(func(i): return (i > 0) == (id > 0)).map(func(i): return roster[i].slot)   # people are numbered from 1
 	var s := 0
 	while s in used:
 		s += 1
@@ -137,13 +138,16 @@ func _drop(id: int) -> void:
 func _people() -> int:
 	return roster.keys().filter(func(i): return i > 0).size()
 
+## Players in the dome: what the host chose, but always room for everyone who joined, and never just one dino.
+func _dome() -> int:
+	return clampi(dome, maxi(_people(), 1 if cpu_seeker else 2), MAX_PLAYERS)
+
 func _fill_cpu() -> void:
-	cpu_hiders = clampi(cpu_hiders, 0, MAX_PLAYERS - _people())
-	var names := ["SPIKE", "ZIPP", "TAZ"]
-	for i in 3:
-		if i < cpu_hiders and not roster.has(-(i + 1)):
-			_add(-(i + 1), names[i])
-		elif i >= cpu_hiders:
+	var want := _dome() - _people()
+	for i in CPU_NAMES.size():
+		if i < want and not roster.has(-(i + 1)):
+			_add(-(i + 1), CPU_NAMES[i])
+		elif i >= want:
 			_drop(-(i + 1))
 	if cpu_seeker and not roster.has(SEEKER_BOT):
 		_add(SEEKER_BOT, "HUNTER")
@@ -211,7 +215,7 @@ func _spawn(d: Dino) -> void:
 	d.global_position = p
 	d.velocity = Vector3.ZERO
 	d.frozen = 0.0
-	d.slow = 0.0
+	d.halt()
 	d.cooldown = 0.0
 	d.stamina = 1.0
 	for c in d.get_children():
@@ -268,7 +272,7 @@ func _leave(why := "") -> void:
 func _solo(seek: bool) -> void:
 	i_seek = seek
 	cpu_seeker = not seek
-	cpu_hiders = int(args.get("bots", "3" if seek else "2"))
+	dome = 1 + int(args.bots) if args.has("bots") else Prefs.dome
 	_fill_cpu()
 	_begin()
 
@@ -282,7 +286,7 @@ func _host() -> void:
 	i_seek = false
 	roster[1].name = Prefs.player_name
 	room = Prefs.player_name + "'S GAME"
-	cpu_hiders = 0
+	dome = Prefs.dome
 	cpu_seeker = true
 	if not finder.start_host(room):
 		push_warning("Finder port busy; others can't discover this game")
@@ -322,12 +326,24 @@ func _peer_in(id: int) -> void:
 		return
 	(multiplayer.multiplayer_peer as ENetMultiplayerPeer).get_peer(id).set_timeout(0, 4000, 8000)
 	_add(id, "")
-	_fill_cpu()
 	if _playing():
 		seekers[id] = true      # late arrivals join the hunt
+		_make_room()
+	else:
+		_fill_cpu()             # they take a CPU player's place
 	_push()
+	if _playing() and roster.keys().all(func(i): return seekers.has(i)):
+		_finish("seeker")
 	if page == "host":
 		_go("host")
+
+## Someone joined a full dome mid-round: a CPU player steps out, one that was already caught if possible.
+func _make_room() -> void:
+	var cpus := roster.keys().filter(func(i): return i < 0 and i != SEEKER_BOT)
+	if cpus.size() + _people() <= MAX_PLAYERS or cpus.is_empty():
+		return
+	var out := cpus.filter(func(i): return seekers.has(i))
+	_drop(out[0] if not out.is_empty() else cpus[-1])
 
 ## A new player tells the host their name.
 @rpc("any_peer", "call_remote", "reliable")
@@ -356,6 +372,8 @@ func _peer_out(id: int) -> void:
 			print("[1] player %d left, %d dinos remain" % [id, roster.size()])
 		if _playing() and seekers.is_empty() and not roster.is_empty():
 			seekers[roster.keys().pick_random()] = true
+		if phase == Phase.LOBBY:
+			_fill_cpu()
 		_push()
 		if page == "host":
 			_go("host")
@@ -429,7 +447,7 @@ func _fx(id: int, kind: String, pos: Vector3) -> void:
 	var d: Dino = dinos.get(id)
 	if d == null:
 		return
-	d.burst = maxf(d.burst, {"roar": 1.0, "stomp": 1.0, "charge": 0.9, "pounce": 0.65, "flap": 0.45, "takeoff": 0.55, "jump": 0.3, "swap0": 0.8, "swap1": 0.8, "swap2": 0.8, "swap3": 0.9}.get(kind, 0.0))
+	d.burst = maxf(d.burst, {"roar": 1.0, "crash": 1.0, "charge": 0.9, "lunge": 0.75, "sprint": 0.5, "flap": 0.45, "takeoff": 0.55, "jump": 0.3, "swap0": 0.8, "swap1": 0.8, "swap2": 0.8, "swap3": 0.9}.get(kind, 0.0))
 	var voice: String = ["roar_raptor", "roar", "roar_ptera", "roar_rex"][d.species]
 	if kind.begins_with("swap"):          # the new dino announces itself
 		var n := clampi(int(kind.right(1)), 0, 3)
@@ -438,7 +456,11 @@ func _fx(id: int, kind: String, pos: Vector3) -> void:
 		d.roar_on = 0.9
 		return
 	if kind.begins_with("prep_"):
-		d.model.prep = 0.24 if kind == "prep_takeoff" else 0.12
+		d.model.prep = {"prep_takeoff": 0.24, "prep_charge": 0.3, "prep_lunge": 0.5, "prep_hold": 0.5}.get(kind, 0.12)
+		if kind == "prep_lunge":       # a low growl gives hiders a moment's warning
+			sfx.voice(id, voice, pos + Vector3.UP * 1.5, 0.6, -9.0)
+		elif kind == "prep_charge":
+			sfx.at("step", pos, 0.6, 2.0)
 		return
 	match kind:
 		"jump": sfx.at("whoosh", pos, 0.85, -9.0)
@@ -449,23 +471,26 @@ func _fx(id: int, kind: String, pos: Vector3) -> void:
 		"roar":
 			sfx.voice(id, voice, pos + Vector3.UP * 1.5, 1.0, 5.0)
 			d.model.roar = 1.0
-		"pounce":
-			sfx.at("whoosh", pos, 1.2)
-			d.model.roar = 0.4
+		"sprint":
+			sfx.at("whoosh", pos, 1.3, -6.0)
+		"lunge":
+			d.model.prep = 0.0
+			d.model.roar = 0.6
+			sfx.at("whoosh", pos, 0.8, 1.0)
+			sfx.voice(id, voice, pos + Vector3.UP * 1.5, 1.25, -2.0)
+			_ring(pos, 2.6)
+			if id == my_id:
+				player.buzz(0.8, 0.15)
 		"charge":
 			sfx.at(voice, pos, 1.1, 2.0)
 			d.model.roar = 1.2
 		"flap": sfx.at("flap", pos, 1.0, -3.0)
-		"stomp":
-			sfx.at("stomp", pos, 1.0, 6.0)
-			d.model.roar = 0.6
-			_ring(pos)
-			for o in dinos.values():
-				if o != d and o.owned and not o.air and o.global_position.distance_to(pos) < 7.0:
-					o.slow = 1.6
-					if o.pid == my_id:
-						player.say("STOMPED! SLOWED", Color("d79bff"), 1.0)
-						player.buzz(1.0, 0.4)
+		"crash":
+			sfx.at("stomp", pos, 1.0, 5.0)
+			_ring(pos, 4.0)
+			if id == my_id:
+				player.say("CRASH!", Color("ffb03a"), 0.9)
+				player.buzz(1.0, 0.4)
 
 func _ring(pos: Vector3, wide := 7.0) -> void:
 	var m := MeshInstance3D.new()
@@ -555,6 +580,11 @@ func _swipe_hits(me: Dino, d: Dino) -> bool:
 	var f := player.look()
 	return flat.length() < 0.8 or flat.normalized().dot(Vector2(f.x, f.z).normalized()) > 0.5
 
+## Mid-charge or mid-lunge, whoever is in the way is caught.
+func _rams(me: Dino, d: Dino) -> bool:
+	var gap := d.global_position - me.global_position
+	return me.ramming() and gap.length() < 1.8 and (gap.length() < 0.8 or gap.dot(me.velocity) > 0.0)
+
 func _my_tag(me: Dino, delta: float) -> void:
 	tag_t -= delta
 	nag_t -= delta
@@ -564,9 +594,9 @@ func _my_tag(me: Dino, delta: float) -> void:
 	for d in dinos.values():
 		if d == me or d.seeker:
 			continue
-		var hit := false
+		var hit := _rams(me, d)
 		if not player.vr:
-			hit = _swipe_hits(me, d)
+			hit = hit or _swipe_hits(me, d)
 		for i in 2:
 			if player.vr and d.dist_to(player.claw_pos[i]) < reach:
 				hit = true
@@ -738,6 +768,12 @@ func _hud() -> void:
 	var ready_ := "%s READY" % d.info().move
 	if d.flyer():
 		ready_ = "WINGS %d%%" % (int(d.stamina * 20) * 5)
+	elif d.species == Species.RAPTOR:
+		ready_ = "OUT OF BREATH" if d.winded else "SPRINT %d%%" % (int(d.stamina * 10) * 10)
+	elif d.power > 0.0:
+		ready_ = "LUNGE: LET GO!" if d.power >= 1.0 else "LUNGE %d%%" % (int(d.power * 5) * 20)
+	elif d.charge > 0.0:
+		ready_ = "CHARGING!"
 	elif d.cooldown > 0.0:
 		ready_ = "%s IN %d" % [d.info().move, ceil(d.cooldown)]
 	player.watch.text = "%s\n%s" % [d.info().name, ready_]
@@ -773,7 +809,7 @@ func _go(to: String, note := "") -> void:
 		"options": Screens.options(menu)
 		"home": Screens.home(menu, Prefs.player_name, tip, VERSION)
 		"solo":
-			Screens.menu(menu, "PLAY SOLO", [["solo_hide", "HIDE"], ["solo_seek", "SEEK"], ["home", "BACK"]], tip, "Hide from the CPU, or hunt three CPU dinos")
+			Screens.menu(menu, "PLAY SOLO", [["solo_hide", "HIDE"], ["solo_seek", "SEEK"], ["solo_size", "PLAYERS: %d" % Prefs.dome], ["home", "BACK"]], tip, "You and %d CPU %s. If you hide, one more CPU seeks" % [Prefs.dome - 1, "dino" if Prefs.dome == 2 else "dinos"])
 		"rules": Screens.rules(menu)
 		"host", "wait": _lobby(tip)
 		"join", "joining":
@@ -803,17 +839,16 @@ func _home_yaw() -> float:
 
 func _lobby(note := "") -> void:
 	var rows := []
-	for id in roster:
-		if id > 0 and dinos.has(id):
-			rows.append({"name": roster[id].name, "sp": dinos[id].species, "tag": ("You" if id == my_id else ("Host" if id == 1 else "Ready")), "me": id == my_id})
-	var bots := roster.keys().filter(func(i): return i < 0 and i != SEEKER_BOT).size()
+	for id in roster.keys().filter(func(i): return i > 0) + roster.keys().filter(func(i): return i < 0 and i != SEEKER_BOT):
+		if dinos.has(id):
+			rows.append({"name": roster[id].name, "sp": dinos[id].species, "tag": "CPU" if id < 0 else ("You" if id == my_id else ("Host" if id == 1 else "Ready")), "me": id == my_id, "cpu": id < 0})
 	var cpu := roster.has(SEEKER_BOT)
-	var key := str(rows, bots, cpu, note, page)
+	var key := str(rows, cpu, note, page)
 	if key == lobby_key and menu.visible:
 		return
 	lobby_key = key
 	var hosts_room: String = room if _is_host() else str(roster[1].name) + "'S GAME"
-	Screens.lobby(menu, hosts_room, rows, _is_host(), cpu, bots, note if note != "" else ("The CPU seeks first, so all of you can hide" if cpu else "One of you seeks first, and you take turns"))
+	Screens.lobby(menu, hosts_room, rows, _is_host(), cpu, MAX_PLAYERS, note if note != "" else ("The CPU seeker is one extra, so all of you can hide" if cpu else "One of you seeks first, and you take turns"))
 
 func _type(ch: String) -> void:
 	if ch == "<":
@@ -976,11 +1011,18 @@ func _press(id: String) -> void:
 			_fill_cpu()
 			_push()
 			_go("host")
-		"bots":
-			cpu_hiders = (cpu_hiders + 1) % (MAX_PLAYERS - _people() + 1)
+		"more", "fewer":
+			dome = _dome() + (1 if id == "more" else -1)
+			dome = _dome()
+			Prefs.dome = dome
+			Prefs.save()
 			_fill_cpu()
 			_push()
 			_go("host")
+		"solo_size":
+			Prefs.dome = Prefs.dome + 1 if Prefs.dome < MAX_PLAYERS else 2
+			Prefs.save()
+			_go("solo")
 
 func _menu_tick(delta: float) -> void:
 	if place_in > 0.0:
@@ -1010,7 +1052,9 @@ func _menu_tick(delta: float) -> void:
 		sfx.ui("click", 1.6, -16.0)
 
 func _list_games() -> void:
-	if args.has("find") and not finder.found.is_empty():
+	if args.has("find") and not finder.found.is_empty() and finder.found.values()[0].count >= MAX_PLAYERS:
+		print("found a full game")
+	elif args.has("find") and not finder.found.is_empty():
 		print("found ", finder.found.values()[0].room)
 		_join(finder.found.keys()[0])
 		return
@@ -1020,7 +1064,8 @@ func _list_games() -> void:
 		var g: Dictionary = finder.found[ip]
 		if not rooms.has(g.id) and items.size() < 4:
 			rooms[g.id] = true
-			items.append(["ip:" + ip, "%s  (%d/4)" % [g.room, g.count]])
+			var full: bool = g.count >= MAX_PLAYERS
+			items.append(["full" if full else "ip:" + ip, "%s  (%s)" % [g.room, "FULL" if full else "%d/%d" % [g.count, MAX_PLAYERS]]])
 	items.append(["leave", "BACK"])
 	if str(items) != list_key:
 		list_key = str(items)
@@ -1032,7 +1077,7 @@ func _test_args() -> void:
 	if args.has("host"):
 		_host()
 		cpu_seeker = not args.has("nocpu")
-		cpu_hiders = int(args.get("bots", "0"))
+		dome = int(args.get("dome", "1"))
 		_fill_cpu()
 		_push()
 		if args.has("start"):
@@ -1057,6 +1102,8 @@ func _test_args() -> void:
 		_shots()
 	if args.has("jumps"):
 		_jumps()
+	if args.has("abilities"):
+		_abilities()
 
 func _pose(sp: int, p: Vector3, yw: float) -> Dino:
 	var d := Dino.new()
@@ -1116,6 +1163,8 @@ func _shots() -> void:
 		if pg == "host":
 			_host()
 			_add(7, "MIGHTY HORN")
+			dome = 6
+			_fill_cpu()
 			_sync_dinos()
 			dinos[7].set_species(1, false)
 		_go(pg)
@@ -1165,6 +1214,7 @@ func _shots() -> void:
 	cam.queue_free()
 	player.show()
 	player.cam.current = true
+	Prefs.dome = 6
 	_solo(false)
 	for i in 4:
 		player.dino.set_species(i)
@@ -1226,7 +1276,7 @@ func _rules_test() -> void:
 	for c in [["raptor tags rex", 0, 3, true], ["raptor tags flyer", 0, 2, false], ["flyer tags raptor", 2, 0, false], ["flyer tags flyer", 2, 2, true]]:
 		_reset()
 		cpu_seeker = true
-		cpu_hiders = 1
+		dome = 2
 		_fill_cpu()
 		_begin()
 		phase = Phase.SEEK
@@ -1255,7 +1305,7 @@ func _rules_test() -> void:
 	for c in [["no click", 0.0, 1.0, false], ["click facing away", 0.35, -1.0, false], ["click facing them", 0.35, 1.0, true]]:
 		_reset()
 		cpu_seeker = false
-		cpu_hiders = 1
+		dome = 2
 		_fill_cpu()
 		_begin()
 		phase = Phase.SEEK
@@ -1275,6 +1325,33 @@ func _rules_test() -> void:
 		var got2 := seekers.has(-1)
 		ok = ok and got2 == c[3]
 		print("RULE mouse %s: %s %s" % [c[0], got2, "ok" if got2 == c[3] else "WRONG"])
+	# a charge or lunge catches whoever is in front, no click needed; sprinting past someone doesn't
+	for c in [["charge hits hider", 1, 1.0, true], ["charge past hider behind", 1, -1.0, false], ["lunge hits hider", 3, 1.0, true], ["sprint past hider", 0, 1.0, false], ["lunge at flyer", 3, 2.0, false]]:
+		_reset()
+		cpu_seeker = false
+		dome = 2
+		_fill_cpu()
+		_begin()
+		phase = Phase.SEEK
+		clock = 100.0
+		var me2: Dino = dinos[1]
+		var o2: Dino = dinos[-1]
+		me2.set_species(c[1], false)
+		o2.set_species(Species.PTERA if c[2] == 2.0 else 0, false)
+		o2.swap_t = 0.0
+		me2.shift_t = 0.0
+		me2.frozen = 0.0
+		me2.velocity = player.look() * 9.0
+		me2.charge = 1.0 if c[1] == 1 else 0.0
+		me2.biting = 0.5 if c[1] == 3 else 0.0
+		me2.sprinting = c[1] == 0
+		player.lunge = 0.0
+		o2.global_position = me2.global_position + player.look() * 1.4 * signf(c[2])
+		tag_t = 0.0
+		_my_tag(me2, 0.01)
+		var got3 := seekers.has(-1)
+		ok = ok and got3 == c[3]
+		print("RULE %s: %s %s" % [c[0], got3, "ok" if got3 == c[3] else "WRONG"])
 	print("RULES ", "PASS" if ok and seek_won else "FAIL")
 	get_tree().quit()
 
@@ -1416,4 +1493,121 @@ func _jumps() -> void:
 			d.simulate(1.0 / 72.0)
 			top = maxf(top, d.global_position.y)
 		print("JUMP %s: started %s, height %.2fm, back down %s" % [d.info().name, ok, top - base, not d.air])
+	get_tree().quit()
+
+## Measures the signature moves. With a folder (--abilities=folder) it also takes a picture of each.
+func _abilities() -> void:
+	player.testing = true
+	player.can_move = false
+	var dt := 1.0 / 72.0
+	var d := _pose(3, Vector3.ZERO, 0.0)
+	d.set_process(false)
+	var said := []
+	d.ability_used.connect(func(k: String): said.append(k))
+	var ok := true
+	var ready_at := func(sp: int, at: Vector3, face: Vector3) -> void:
+		d.set_species(sp, false)
+		d.halt()
+		d.hold = false
+		d.frozen = 0.0
+		d.cooldown = 0.0
+		d.stamina = 1.0
+		d.wish = Vector3.ZERO
+		d.aim = face
+		d.velocity = Vector3.ZERO
+		d.global_position = Vector3(at.x, jungle.ground(at.x, at.z) + 0.1, at.z)
+		for i in 20:
+			await get_tree().process_frame
+			d.simulate(dt)
+		said.clear()
+	var lane := Vector3(12.4, 0, 0)       # the ring path, the longest open run
+	for secs: float in [0.05, 0.35, 0.8]:
+		await ready_at.call(3, lane, Vector3(0, 0, -1))
+		var from := d.global_position
+		d.hold = true
+		for i in int(secs / dt):
+			await get_tree().process_frame
+			d.simulate(dt)
+		d.hold = false
+		var t := 0.0
+		var again := 0.0
+		while t < 2.5:
+			await get_tree().process_frame
+			d.simulate(dt)
+			t += dt
+			if again == 0.0 and d.cooldown <= 0.0:
+				again = t
+		var far := from.distance_to(d.global_position)
+		ok = ok and said.has("lunge") and far > 1.5 and far < 10.0 and again < 1.5
+		print("ABILITY lunge held %.2fs: %.1fm, ready again after %.1fs" % [secs, far, again])
+	await ready_at.call(0, lane, Vector3(0, 0, 1))
+	d.hold = true
+	var ran := 0.0
+	var top := 0.0
+	var spent := 0.0
+	var back := 0.0
+	for i in 72 * 8:
+		var p := d.global_position
+		d.wish = Vector3(-p.z, 0, p.x).normalized() if not d.winded and spent == 0.0 else Vector3.ZERO
+		await get_tree().process_frame
+		d.simulate(dt)
+		top = maxf(top, Vector2(d.velocity.x, d.velocity.z).length())
+		if spent == 0.0:
+			ran += p.distance_to(d.global_position)
+			if d.winded:
+				spent = i * dt
+				d.hold = false
+		elif back == 0.0 and d.stamina >= 1.0:
+			back = i * dt - spent
+	ok = ok and top > 8.5 and spent > 2.5 and back > 3.0
+	print("ABILITY sprint: top %.1f m/s, lasts %.1fs over %.0fm, full breath back in %.1fs" % [top, spent, ran, back])
+	seed(7)
+	var dists := []
+	var longest := 0.0
+	var crashes := 0
+	for n in 24:
+		var h: Vector2 = jungle.hides.pick_random()
+		var open: Vector2i = jungle.open_near(h)
+		var a := randf() * TAU
+		await ready_at.call(1, Vector3(open.x, 0, open.y), Vector3(cos(a), 0, sin(a)))
+		var p0 := d.global_position
+		d.use_ability()
+		var t := 0.0
+		while t < 7.0 and not said.has("crash") and d.cooldown <= 0.0:
+			await get_tree().process_frame
+			d.aim = Vector3(cos(a + t), 0, sin(a + t))      # try to steer round in circles forever
+			d.simulate(dt)
+			t += dt
+		longest = maxf(longest, t)
+		crashes += int(said.has("crash"))
+		dists.append(p0.distance_to(d.global_position))
+	dists.sort()
+	ok = ok and crashes == 24
+	print("ABILITY charge: %d of 24 ended by hitting something, %.0f to %.0fm (middle %.0fm), longest %.1fs" % [crashes, dists[0], dists[-1], dists[12], longest])
+	print("ABILITIES ", "PASS" if ok else "FAIL")
+	d.queue_free()
+	if args.abilities is String and DirAccess.dir_exists_absolute(args.abilities):
+		_close_menu()
+		player.hide()
+		var cam := Camera3D.new()
+		cam.fov = 42
+		add_child(cam)
+		cam.current = true
+		var y := jungle.ground(STAGE.x, STAGE.z)
+		for sh in [["sprint1", 0, 9.0, 0.0, false, 0.0, 30], ["sprint2", 0, 9.0, 0.0, false, 0.0, 37], ["windup", 3, 0.0, 0.0, false, 0.5, 30], ["lunge", 3, 14.0, 2.0, true, 0.0, 30], ["charge1", 1, 11.5, 0.0, false, 0.0, 30], ["charge2", 1, 11.5, 0.0, false, 0.0, 35]]:
+			var m := DinoModel.new()
+			add_child(m)
+			m.build(sh[1])
+			m.set_badge(Geo.glow(Color("38b6ff")))
+			m.rotation.y = 1.25
+			for k in int(sh[6]):
+				m.prep = sh[5]
+				m.rise = sh[3]
+				m.roar = 0.3 if sh[1] == 3 and sh[4] else 0.0
+				m.animate(0.014, sh[2], sh[4], Basis.IDENTITY, Vector3.INF, Vector3.INF, 1.0)
+			m.position = Vector3(STAGE.x, y + (0.4 if sh[4] else 0.0), STAGE.z)
+			var far2: float = [5.2, 5.6, 6.2, 8.4][sh[1]]
+			cam.look_at_from_position(Vector3(STAGE.x - far2 * 0.97, y + 1.9, STAGE.z + far2 * 0.24), Vector3(STAGE.x, y + [1.1, 1.0, 1.2, 1.7][sh[1]], STAGE.z))
+			await _snap("%s/%s.png" % [args.abilities, sh[0]])
+			m.queue_free()
 	get_tree().quit()
