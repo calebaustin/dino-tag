@@ -12,7 +12,12 @@ var phase := 0.0
 var roar := 0.0
 var headless := false
 var dt := 0.0139
+var prep := 0.0          # seconds of winding up before a jump or take-off
+var land := 0.0          # weight of the last landing, springing back to 0
+var crouch := 0.0        # 0 standing .. 1 as low as it goes
+var rise := 0.0          # upward speed, for the shape in the air
 const GAPE := [0.42, 0.33, 0.27, 0.46]
+const DEPTH := [0.30, 0.22, 0.26, 0.42]      # how far the body drops in a full crouch
 const STRIDE := [1.5, 1.25, 1.0, 2.3]
 
 func build(sp: int) -> void:
@@ -95,30 +100,56 @@ func animate(delta: float, speed: float, air: bool, head_rot: Basis, lh: Vector3
 	phase = fmod(phase + delta * clampf(speed, 0, 14) / STRIDE[species] * PI, TAU * 64.0)
 	var amt := clampf(speed / 3.0, 0.0, 1.0)
 	var t := Time.get_ticks_msec() * 0.001
+	var fly := species == Species.PTERA
+	# arms up on the ground means a flyer is about to go
+	var ready_ := fly and not air and lh != Vector3.INF and rh != Vector3.INF and minf(lh.y, rh.y) > (at["wingL"] as Vector3).y + 0.35
+	prep = maxf(0.0, prep - delta)
+	land = maxf(0.0, land - delta * 3.6)
+	var low := 1.0 if prep > 0.0 else (0.75 if ready_ else sin(land * PI * 0.5) * 0.9)
+	crouch = lerpf(crouch, 0.0 if air and prep <= 0.0 else low, 1.0 - exp(-(26.0 if low > crouch else 11.0) * delta))
+	var up := clampf(rise / 5.0, -1.0, 1.0)      # 1 springing up, 0 at the top, -1 coming down
+	var tuck := 1.0 - absf(up)
 	var bob: float = absf(sin(phase)) * 0.045 * STRIDE[species] * amt + sin(t * 1.8) * 0.008
-	skel.set_bone_pose_position(b["body"], at["body"] + Vector3(0, bob, 0))
-	_turn("body", Quaternion.from_euler(Vector3((0.0 if not air else -0.06) - amt * 0.05, 0, sin(phase) * 0.035 * amt)))
+	skel.set_bone_pose_position(b["body"], at["body"] + Vector3(0, bob - crouch * float(DEPTH[species]), 0))
+	_turn("body", Quaternion.from_euler(Vector3(((up * (0.34 if fly else 0.24) - 0.03) if air else crouch * (0.16 if prep > 0.0 or ready_ else -0.1)) - amt * 0.05, 0, sin(phase) * 0.035 * amt)))
 	if species == Species.TRIKE:
 		for l in [["fhipL", "fkneeL", 0.0], ["fhipR", "fkneeR", PI], ["bhipL", "bkneeL", PI + 0.5], ["bhipR", "bkneeR", 0.5]]:
 			var ph: float = phase + l[2]
-			_rx(l[0], sin(ph) * 0.62 * amt)
-			_rx(l[1], -maxf(0.0, cos(ph)) * 0.85 * amt)
+			if air:
+				var front: bool = (l[0] as String).begins_with("f")
+				_rx(l[0], (0.5 if front else -0.55) * maxf(up, 0.0) + (0.45 if front else 0.3) * tuck + 0.25 * maxf(-up, 0.0))
+				_rx(l[1], -1.0 * tuck - 0.35 * maxf(up, 0.0) - 0.1)
+				continue
+			var q := _plant(l[0], l[1], "")
+			_turn(l[0], q[0] * Quaternion(Vector3.RIGHT, sin(ph) * 0.62 * amt), 0.5)
+			_turn(l[1], q[1] * Quaternion(Vector3.RIGHT, -maxf(0.0, cos(ph)) * 0.85 * amt), 0.5)
 	else:
 		for l in [["L", 0.0], ["R", PI]]:
 			var ph2: float = phase + l[1]
 			var sw := sin(ph2) * 0.72 * amt
 			var lift := maxf(0.0, cos(ph2)) * amt
-			if air:
-				sw = -0.75 if species == Species.PTERA else 0.45
-				lift = 0.55 if species == Species.PTERA else 0.7
-			_rx("hip" + l[0], sw)
-			_rx("knee" + l[0], -lift * 0.95)
-			_rx("foot" + l[0], lift * 0.75 - sw * 0.45)
+			if air and fly:             # legs trail behind in flight and swing down to land
+				_rx("hip" + l[0], lerpf(-0.8, 0.25, maxf(-up, 0.0) * 0.6))
+				_rx("knee" + l[0], -0.45)
+				_rx("foot" + l[0], -0.35)
+				continue
+			if air:                     # push off, tuck at the top, reach for the ground
+				var off := 0.12 if l[0] == "L" else -0.12
+				_rx("hip" + l[0], -0.7 * maxf(up, 0.0) + 0.75 * tuck + 0.5 * maxf(-up, 0.0) + off)
+				_rx("knee" + l[0], -0.3 * maxf(up, 0.0) - 1.15 * tuck - 0.25 * maxf(-up, 0.0))
+				_rx("foot" + l[0], -0.6 * maxf(up, 0.0) + 0.55 * tuck + 0.1 * maxf(-up, 0.0))
+				continue
+			var q2 := _plant("hip" + l[0], "knee" + l[0], "foot" + l[0])
+			_turn("hip" + l[0], q2[0] * Quaternion(Vector3.RIGHT, sw), 0.5)
+			_turn("knee" + l[0], q2[1] * Quaternion(Vector3.RIGHT, -lift * 0.95), 0.5)
+			_turn("foot" + l[0], (q2[0] * q2[1]).inverse() * Quaternion(Vector3.RIGHT, lift * 0.75 - sw * 0.45), 0.5)
 	for i in 3:
-		_turn("tail%d" % (i + 1), Quaternion.from_euler(Vector3(sin(t * 1.3 - i) * 0.05, sin(t * 1.7 + phase * 0.5 - i * 0.8) * (0.08 + 0.12 * amt), 0)))
+		_turn("tail%d" % (i + 1), Quaternion.from_euler(Vector3(sin(t * 1.3 - i) * 0.05 + (up * 0.16 if air else -crouch * 0.1), sin(t * 1.7 + phase * 0.5 - i * 0.8) * (0.08 + 0.12 * amt), 0)))
 	var hq := head_rot.get_rotation_quaternion()
 	var e := hq.get_euler()
 	e = Vector3(clampf(e.x, -0.9, 0.8), clampf(e.y, -1.1, 1.1), clampf(e.z, -0.5, 0.5))
+	var toss := smoothstep(0.0, 0.25, roar) * 0.3      # head up to roar
+	e.x += toss - crouch * 0.12
 	_turn("neck", Quaternion.from_euler(e * 0.45), 0.4)
 	_turn("head", Quaternion.from_euler(e * 0.55), 0.4)
 	roar = maxf(0.0, roar - delta)
@@ -132,12 +163,33 @@ func animate(delta: float, speed: float, air: bool, head_rot: Basis, lh: Vector3
 	if headless:
 		skel.set_bone_pose_scale(b["neck"], Vector3.ONE * 0.001)
 
+## Bends a leg so its foot stays on the ground while the body drops. Gives the hip and knee turns.
+func _plant(hip: String, knee: String, foot: String) -> Array:
+	if crouch < 0.01:
+		return [Quaternion.IDENTITY, Quaternion.IDENTITY]
+	var a: Vector3 = at[hip]
+	var k: Vector3 = at[knee]
+	var e: Vector3 = at[foot] if foot != "" else Vector3(k.x, 0.05, k.z)
+	var to := e - a + Vector3.UP * crouch * float(DEPTH[species])
+	var l1 := a.distance_to(k)
+	var l2 := k.distance_to(e)
+	var d := clampf(to.length(), absf(l1 - l2) + 0.02, (l1 + l2) * 0.999)
+	var n := to.normalized()
+	var c := clampf((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0)
+	var pole := (k - a) - n * (k - a).dot(n)           # keep bending the way the leg already bends
+	if pole.length() < 0.03:
+		pole = Vector3.BACK if hip.begins_with("f") else Vector3.FORWARD
+	pole = (pole - n * pole.dot(n)).normalized()
+	var mid := n * c * l1 + pole * sqrt(1.0 - c * c) * l1
+	var q1 := between(k - a, mid)
+	return [q1, q1.inverse() * between(e - k, n * d - mid)]
+
 func _arm(s: String, hand: Vector3, amt: float) -> void:
 	var sh: Vector3 = at["arm" + s]
 	var el: Vector3 = at["fore" + s]
 	var wr: Vector3 = at["hand" + s]
 	if hand == Vector3.INF:
-		var w := sin(phase + (0.0 if s == "L" else PI)) * 0.25 * amt
+		var w := sin(phase + (0.0 if s == "L" else PI)) * 0.25 * amt - crouch * 0.5 + maxf(rise, 0.0) * 0.1
 		_rx("arm" + s, w)
 		_rx("fore" + s, w * 0.6)
 		return
@@ -159,7 +211,10 @@ func _wing(s: String, side: float, hand: Vector3, air: bool, flapping: float, am
 	var dir: Vector3
 	var tip := 0.0
 	var fold := 0.0
-	if hand != Vector3.INF:
+	if prep > 0.0:              # wings high, ready to drive down
+		dir = Vector3(side * 0.6, 1.0, 0.25)
+		tip = 0.3
+	elif hand != Vector3.INF:
 		dir = hand - (at["wing" + s] as Vector3)
 		dir.x = maxf(dir.x * side, 0.15) * side
 		tip = clampf(-dir.normalized().y * 0.3, -0.35, 0.35)

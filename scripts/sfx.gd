@@ -33,6 +33,16 @@ func at(sound: String, pos: Vector3, pitch := 1.0, db := 0.0) -> void:
 	p.volume_db = db
 	p.play()
 
+var voices := {}      # who is roaring -> which player, so a new roar cuts off their last one
+
+func voice(id: int, sound: String, pos: Vector3, pitch := 1.0, db := 0.0) -> void:
+	var old = voices.get(id)
+	if old and old[0].playing and old[0].stream == old[1]:
+		old[0].stop()
+	var p := pool[next]
+	at(sound, pos, pitch, db)
+	voices[id] = [p, p.stream]
+
 func ui(sound: String, pitch := 1.0, db := -4.0) -> void:
 	flat.stream = streams[sound]
 	flat.pitch_scale = pitch

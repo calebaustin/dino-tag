@@ -2,7 +2,7 @@ class_name ControlsArt
 extends Control
 ## Draws the two Quest controllers with a label for every button.
 const L := [["STICK", "Run", Vector2(-20, -62)], ["Y", "Last dino", Vector2(38, -92)], ["X", "Roar", Vector2(52, -48)], ["TRIGGER", "Special move", Vector2(-58, -128)], ["MENU", "Open menu", Vector2(20, -20)]]
-const R := [["STICK", "Turn", Vector2(20, -62)], ["B", "Next dino", Vector2(-38, -92)], ["A", "Roar", Vector2(-52, -48)], ["TRIGGER", "Special move", Vector2(58, -128)]]
+const R := [["STICK", "Turn", Vector2(20, -62)], ["B", "Next dino", Vector2(-38, -92)], ["A", "Jump", Vector2(-52, -48)], ["TRIGGER", "Special move", Vector2(58, -128)]]
 
 func _draw() -> void:
 	_one(Vector2(362, 330), -1.0, L)

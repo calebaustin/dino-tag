@@ -10,7 +10,7 @@ const HIDE_TIME := 15.0
 const SEEKER_BOT := -9
 const HOME := Vector3(-1.0, 0, 12.8)          # where you stand on the home screen
 const STAGE := Vector3(3.4, 0, 11.9)          # where the dinos show off
-const VERSION := "1.2"
+const VERSION := "1.3"
 
 var phase: int = Phase.LOBBY
 var clock := 0.0
@@ -86,7 +86,7 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(func(): _leave("The host left the game."))
 	_start_xr()
 	Screens.pc = not player.vr
-	player.testing = args.has("auto") or args.has("shots") or args.has("rules") or args.has("moves")
+	player.testing = args.has("auto") or args.has("shots") or args.has("rules") or args.has("moves") or args.has("jumps")
 	if not player.vr:
 		player.setup_desktop()
 		if OS.has_feature("windows") and args.is_empty() and Prefs.full:
@@ -186,7 +186,13 @@ func _make_dino(id: int) -> Dino:
 		if leafy:
 			sfx.at("rustle", d.global_position + Vector3.UP, 1.0, vol - 1.0)
 		sfx.at("step", d.global_position, [1.35, 0.85, 1.6, 0.55][d.species], vol + (5.0 if d.species == Species.REX else 0.0)))
-	d.landed.connect(func(): sfx.at("step", d.global_position, 0.7, -2.0))
+	d.thud.connect(func(w: float):
+		var big := d.species == Species.REX or d.species == Species.TRIKE
+		sfx.at("stomp" if big else "step", d.global_position, 1.35 if big else 0.7, lerpf(-14.0, -3.0, w) + (0.0 if big else 4.0))
+		if w > 0.45:
+			_ring(d.global_position, 2.6 if big else 1.6)
+		if d.pid == my_id:
+			player.buzz(0.3 + 0.4 * w, 0.08))
 	if d.owned and (id < 0 or player.autoplay):
 		var b := Bot.new()
 		b.dino = d
@@ -423,11 +429,25 @@ func _fx(id: int, kind: String, pos: Vector3) -> void:
 	var d: Dino = dinos.get(id)
 	if d == null:
 		return
-	d.burst = maxf(d.burst, {"roar": 1.0, "stomp": 1.0, "charge": 0.9, "pounce": 0.65, "flap": 0.45}.get(kind, 0.0))
+	d.burst = maxf(d.burst, {"roar": 1.0, "stomp": 1.0, "charge": 0.9, "pounce": 0.65, "flap": 0.45, "takeoff": 0.55, "jump": 0.3, "swap0": 0.8, "swap1": 0.8, "swap2": 0.8, "swap3": 0.9}.get(kind, 0.0))
 	var voice: String = ["roar_raptor", "roar", "roar_ptera", "roar_rex"][d.species]
+	if kind.begins_with("swap"):          # the new dino announces itself
+		var n := clampi(int(kind.right(1)), 0, 3)
+		sfx.voice(id, ["roar_raptor", "roar", "roar_ptera", "roar_rex"][n], pos + Vector3.UP * 1.5, 1.08, -2.0 if id == my_id else 3.0)
+		d.model.roar = 1.0
+		d.roar_on = 0.9
+		return
+	if kind.begins_with("prep_"):
+		d.model.prep = 0.24 if kind == "prep_takeoff" else 0.12
+		return
 	match kind:
+		"jump": sfx.at("whoosh", pos, 0.85, -9.0)
+		"takeoff":
+			sfx.at("flap", pos, 0.75, 2.0)
+			sfx.at("whoosh", pos, 0.8, -5.0)
+			_ring(pos, 2.0)
 		"roar":
-			sfx.at(voice, pos + Vector3.UP * 1.5, 1.0, 5.0)
+			sfx.voice(id, voice, pos + Vector3.UP * 1.5, 1.0, 5.0)
 			d.model.roar = 1.0
 		"pounce":
 			sfx.at("whoosh", pos, 1.2)
@@ -447,7 +467,7 @@ func _fx(id: int, kind: String, pos: Vector3) -> void:
 						player.say("STOMPED! SLOWED", Color("d79bff"), 1.0)
 						player.buzz(1.0, 0.4)
 
-func _ring(pos: Vector3) -> void:
+func _ring(pos: Vector3, wide := 7.0) -> void:
 	var m := MeshInstance3D.new()
 	var t := TorusMesh.new()
 	t.inner_radius = 0.9
@@ -460,7 +480,7 @@ func _ring(pos: Vector3) -> void:
 	m.position = pos + Vector3.UP * 0.15
 	add_child(m)
 	var tw := create_tween().set_parallel()
-	tw.tween_property(m, "scale", Vector3(7, 1.5, 7), 0.45)
+	tw.tween_property(m, "scale", Vector3(wide, 1.5, wide), 0.45)
 	tw.tween_property(mt, "albedo_color:a", 0.0, 0.45)
 	tw.chain().tween_callback(m.queue_free)
 
@@ -706,7 +726,8 @@ func _cycle(by: int) -> void:
 	# free changes while hiding; a wait during the hunt, so it isn't an easy escape
 	shift_cd = 8.0 if phase == Phase.SEEK else 0.35
 	d.set_species(posmod(d.species + by, 4))
-	sfx.ui("shift", 1.0, -8.0)
+	sfx.ui("shift", 1.0, -12.0)
+	d.ability_used.emit("swap%d" % d.species)
 	player.buzz(0.4, 0.25)
 	player.show_picker()
 
@@ -1034,6 +1055,8 @@ func _test_args() -> void:
 		_faces()
 	if args.has("shots"):
 		_shots()
+	if args.has("jumps"):
+		_jumps()
 
 func _pose(sp: int, p: Vector3, yw: float) -> Dino:
 	var d := Dino.new()
@@ -1343,3 +1366,54 @@ func _moves_test() -> void:
 
 func _feed(r: Dino, p: Vector3, v: Vector3, sent: float, now: float) -> void:
 	r.net_update(p, v, 0.0, Quaternion.IDENTITY, Vector3.INF, Vector3.INF, 0, false, sent, now)
+
+## Pictures of each stage of a jump, for checking the poses. Also checks every dino really leaves the ground.
+func _jumps() -> void:
+	_close_menu()
+	player.hide()
+	var cam := Camera3D.new()
+	cam.fov = 42
+	add_child(cam)
+	cam.current = true
+	var y := jungle.ground(STAGE.x, STAGE.z)
+	for sp in 4:
+		var m := DinoModel.new()
+		add_child(m)
+		m.build(sp)
+		m.set_badge(Geo.glow(Color("38b6ff")))
+		m.rotation.y = 1.25
+		var i := 0
+		for st in [["stand", 0.0, 0.0, false], ["prep", 0.0, 0.0, false], ["rise", 5.0, 0.5, true], ["top", 0.0, 1.1, true], ["fall", -4.5, 0.5, true], ["land", 0.0, 0.0, false]]:
+			for k in 24:
+				if st[0] == "prep":
+					m.prep = 0.2
+				if st[0] == "land":
+					m.land = 0.9
+				m.rise = st[1]
+				m.animate(0.02, 0.0, st[3], Basis.IDENTITY, Vector3.INF, Vector3.INF, 1.0)
+			m.position = Vector3(STAGE.x, y + float(st[2]), STAGE.z)
+			var far: float = [5.2, 5.6, 6.2, 8.4][sp]
+			cam.look_at_from_position(Vector3(STAGE.x - far * 0.97, y + 1.9, STAGE.z + far * 0.24), Vector3(STAGE.x, y + [1.1, 1.0, 1.2, 1.7][sp], STAGE.z))
+			await _snap("%s/j%d%d.png" % [args.jumps, sp, i])
+			i += 1
+		m.queue_free()
+	var d := _pose(0, STAGE, 0.0)
+	d.owned = true
+	for sp in 4:
+		d.set_species(sp, false)
+		d.stamina = 1.0
+		d.cooldown = 0.0
+		d.global_position = STAGE + Vector3.UP * (y + 0.1)
+		d.velocity = Vector3.ZERO
+		for k in 30:
+			await get_tree().physics_frame
+			d.simulate(1.0 / 72.0)
+		var base := d.global_position.y
+		var top := base
+		var ok := d.jump()
+		for k in 90:
+			await get_tree().physics_frame
+			d.simulate(1.0 / 72.0)
+			top = maxf(top, d.global_position.y)
+		print("JUMP %s: started %s, height %.2fm, back down %s" % [d.info().name, ok, top - base, not d.air])
+	get_tree().quit()

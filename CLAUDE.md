@@ -6,6 +6,7 @@ Hide-and-seek tag for Meta Quest (APK) and Windows PCs (mouse and keyboard), pla
 - **Changing any `@rpc` function breaks play with older versions,** so everyone then has to update.
 - **Tuning:** dino numbers in `scripts/species.gd`; CPU difficulty is `LEVEL` in `scripts/bot.gd`; round and hide times at the top of `scripts/main.gd`.
 - **Movement and sound:** `--moves` measures starting, stopping, stairs and wifi smoothness. Noise levels are `LOUD` and `_listen` in `scripts/dino.gd`; the ring is `scripts/sound_ring.gd`.
+- **Jumps:** poses are in `scripts/dino_model.gd` (`prep`, `rise`, `land`), heights are `JUMP` in `scripts/dino.gd`. `--jumps=folder` pictures every stage.
 - **Logo and icon:** `art/logo.py`, then crop into `assets/logo.png` and `icon.png`.
 - **Releases:** public at github.com/calebaustin/dino-tag; attach both builds to each release.
 - **Art:** `art/dinos.py` and `art/world.py` run in Blender → `art/out` → `tools/make_models.gd` → `assets`. Sounds: `tools/make_sounds.py`. Lighting is baked; nothing uses real-time lights.

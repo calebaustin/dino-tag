@@ -4,7 +4,7 @@ extends CharacterBody3D
 ## The machine that owns a dino moves it; everyone else just smooths towards the last update.
 
 signal ability_used(kind: String)
-signal landed
+signal thud(weight: float)      # came down from a jump or flight
 signal stepped
 
 var pid := 0
@@ -32,6 +32,11 @@ var stamina := 1.0
 var shift_t := 0.0               # just transformed: can't tag or be tagged
 var air := false
 var flap_glow := 0.0
+var windup := 0.0                # crouching before a leap
+var wind_kind := ""
+var air_t := 0.0
+var roar_on := 0.0               # keep the mouth open through a change of body
+var fall := 0.0
 var bumped := {}
 
 var model: DinoModel
@@ -121,6 +126,7 @@ func set_species(s: int, effect := true) -> void:
 	model.position.z = 0.0
 	set_team(seeker, in_round)
 	charge = 0.0
+	windup = 0.0
 	stamina = 1.0
 	if effect:
 		shift_t = 0.7
@@ -150,33 +156,64 @@ func dist_to(p: Vector3) -> float:
 func use_ability() -> bool:
 	if cooldown > 0.0 or shift_t > 0.0 or frozen > 0.0:
 		return false
-	var flat := Vector3(aim.x, 0, aim.z).normalized()
 	match species:
 		Species.RAPTOR:
-			velocity = flat * 10.5 + Vector3.UP * (5.2 + clampf(aim.y, -0.2, 0.7) * 5.0)
-			pounce = 0.6
-			ability_used.emit("pounce")
+			_wind("pounce", 0.1)
 		Species.TRIKE:
 			charge = 1.5
 			bumped.clear()
 			ability_used.emit("charge")
 		Species.PTERA:
+			if is_on_floor() and stamina >= 0.1:
+				if windup <= 0.0:
+					_wind("takeoff", 0.24)
+				return true
 			return flap(1.0)
 		Species.REX:
 			ability_used.emit("stomp")
 	cooldown = info().cool
 	return true
 
+const JUMP := [6.6, 4.8, 0.0, 5.4]
+
+## Every dino can jump. Flyers take off instead.
+func jump() -> bool:
+	if species == Species.PTERA:
+		return use_ability()
+	if air_t > 0.12 or windup > 0.0 or shift_t > 0.3 or frozen > 0.0:
+		return false
+	_wind("jump", 0.09)
+	return true
+
+func _wind(kind: String, secs: float) -> void:
+	windup = secs
+	wind_kind = kind
+	ability_used.emit("prep_" + kind)
+
+func _leap() -> void:
+	var flat := Vector3(aim.x, 0, aim.z).normalized()
+	match wind_kind:
+		"pounce":
+			velocity = flat * 10.5 + Vector3.UP * (5.2 + clampf(aim.y, -0.2, 0.7) * 5.0)
+			pounce = 0.6
+			ability_used.emit("pounce")
+		"jump":
+			velocity.y = JUMP[species] * (0.7 if slow > 0.0 else 1.0)
+			ability_used.emit("jump")
+		"takeoff":
+			flap(1.0)
+
 func flap(power: float) -> bool:
 	if species != Species.PTERA or stamina < 0.1 or cooldown > 0.0 or frozen > 0.0:
 		return false
 	stamina -= 0.075
 	cooldown = 0.32
-	velocity.y = minf(maxf(velocity.y, 0.0) + 4.2 * power, 6.0)
+	var from_ground := is_on_floor()
+	velocity.y = minf(maxf(velocity.y, 0.0) + (6.0 if from_ground else 4.2) * power, 6.4)
 	var flat := Vector3(aim.x, 0, aim.z).normalized()
 	velocity += flat * 2.2 * power
 	flap_glow = 0.4
-	ability_used.emit("flap")
+	ability_used.emit("takeoff" if from_ground else "flap")
 	return true
 
 func push(v: Vector3) -> void:
@@ -189,12 +226,18 @@ func simulate(delta: float) -> void:
 	slow = maxf(0.0, slow - delta)
 	charge = maxf(0.0, charge - delta)
 	pounce = maxf(0.0, pounce - delta)
-	var was_air := air
 	var floor_now := is_on_floor()
 	var speed: float = s.speed * (0.45 if slow > 0.0 else 1.0)
 	if seeker and in_round:
 		speed *= 1.06     # seekers get a small edge
 	frozen = maxf(0.0, frozen - delta)
+	if windup > 0.0:
+		windup -= delta
+		speed *= 0.6
+		if frozen > 0.0:
+			windup = 0.0
+		elif windup <= 0.0:
+			_leap()
 	if frozen > 0.0:
 		speed = 0.0
 		charge = 0.0
@@ -224,8 +267,6 @@ func simulate(delta: float) -> void:
 		velocity.y = maxf(velocity.y, -2.6)
 	move_and_slide()
 	air = not is_on_floor()
-	if was_air and not air:
-		landed.emit()
 	_keep_inside()
 
 func _keep_inside() -> void:
@@ -285,6 +326,20 @@ func smooth(now: float) -> void:
 	air = b[7]
 	velocity = b[2]
 
+## Keeps track of height changes so the body can spring, tuck and land with weight.
+func _airtime(delta: float) -> void:
+	if air:
+		air_t += delta
+		fall = minf(velocity.y, fall)
+	else:
+		if air_t > 0.15:
+			model.land = clampf(-fall / 6.5, 0.25, 1.0)
+			burst = maxf(burst, 0.22 + 0.4 * model.land * (1.5 if species == Species.REX else 1.0))
+			thud.emit(model.land)
+		air_t = 0.0
+		fall = 0.0
+	model.rise = lerpf(model.rise, velocity.y if air else 0.0, 1.0 - exp(-16.0 * delta))
+
 const LOUD := [0.75, 0.95, 0.6, 1.1]       # raptors pad, a T-Rex thuds
 
 ## Slow steps are nearly silent; running carries across the dome.
@@ -314,6 +369,9 @@ func _process(delta: float) -> void:
 		elif net_pos != Vector3.ZERO:
 			global_position = net_pos
 			yaw = net_yaw
+	if roar_on > 0.0:
+		roar_on -= delta
+		model.roar = maxf(model.roar, 0.2)
 	shift_t = maxf(0.0, shift_t - delta)
 	swap_t = maxf(0.0, swap_t - delta)
 	holo.visible = shift_t > 0.0 and not first_person
@@ -327,13 +385,14 @@ func _process(delta: float) -> void:
 	var sp := Vector2(d.x, d.z).length() / maxf(delta, 0.001)
 	seen_speed = lerpf(seen_speed, minf(sp, 14.0), 1.0 - exp(-14.0 * delta))
 	_listen(delta)
+	_airtime(delta)
 	if not air:
 		step_acc += Vector2(d.x, d.z).length()
 		if step_acc > (2.4 if species == Species.REX else 1.5):
 			step_acc = 0.0
 			stepped.emit()
 	if model.visible:
-		model.animate(delta, sp, air, head_rot, lh, rh, 1.0 if air and d.y > -0.005 else 0.25)
+		model.animate(delta, sp, air and (air_t > 0.07 or velocity.y > 1.5), head_rot, lh, rh, 1.0 if air and d.y > -0.005 else 0.25)
 	var top := float(info().eye) * 1.25 + 0.35
 	tag_label.position.y = top
 	marker.position.y = top + 0.3 + sin(Time.get_ticks_msec() * 0.006) * 0.1

@@ -145,7 +145,12 @@ func _button(b: String, i: int) -> void:
 			elif dino:
 				_ability(i)
 		"by_button": cycle.emit(1 if i == 1 else -1)
-		"ax_button": roared.emit()
+		"ax_button":
+			if i == 0:
+				roared.emit()
+			elif dino and not menu_open and can_move:
+				dino.aim = look()
+				dino.jump()
 		"menu_button": menu_pressed.emit()
 		"primary_click": calibrate()
 
@@ -172,12 +177,16 @@ func _unhandled_input(e: InputEvent) -> void:
 		else:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			swipe()
+	elif e is InputEventMouseButton and e.pressed and not menu_open and e.button_index == MOUSE_BUTTON_RIGHT:
+		_ability(1)
 	elif e is InputEventMouseButton and e.pressed and not menu_open and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		cycle.emit(-1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
 	elif e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
 			KEY_SPACE:
-				_ability(1)
+				if dino and not menu_open and can_move:
+					dino.aim = look()
+					dino.jump()
 			KEY_E: cycle.emit(1)
 			KEY_Q: cycle.emit(-1)
 			KEY_R: roared.emit()
@@ -263,7 +272,14 @@ func _wish(delta: float) -> Vector3:
 			w = (w + f * swing).limit_length(1.0)
 	return w
 
+var ready_buzz := false
 func _flap_check() -> void:
+	# both hands up on the ground: ready to fly
+	var up := dino.flyer() and not dino.air and minf(hands[0].position.y, hands[1].position.y) > cam.position.y - 0.05
+	if up and not ready_buzz and not menu_open:
+		buzz(0.3, 0.06)
+		say("NOW FLAP DOWN!", Color("58c7ff"), 1.0)
+	ready_buzz = up
 	var a: float = (hand_vel[0] as Vector3).y
 	var b: float = (hand_vel[1] as Vector3).y
 	if can_move and dino.species == Species.PTERA and a < -1.2 and b < -1.2:
@@ -294,7 +310,7 @@ func _place(delta: float) -> void:
 	foot_y = y if absf(y - foot_y) > 1.0 else lerpf(foot_y, y, 1.0 - exp(-(45.0 if dino.air else 20.0) * delta))
 	var c := cam.global_position - global_position
 	global_position = Vector3(dino.global_position.x - c.x,
-		foot_y + eye_h - base_height, dino.global_position.z - c.z)
+		foot_y + eye_h - base_height - (0.0 if vr else dino.model.crouch * 0.16), dino.global_position.z - c.z)
 
 func _build_hands() -> void:
 	built_for = dino.species

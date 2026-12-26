@@ -25,7 +25,7 @@ Windows may say the app is from an unknown publisher: choose **More info**, then
 - **Caught? You turn red** and help find the rest.
 - **Hiders win** if anyone is still hidden at the end. **Seekers win** if everyone is found.
 - **Pteranodons** are fast, but flyers can only tag flyers.
-- **Listen.** A ring around your view shows where nearby dinos are making noise. Running is loud. Move slowly and you're nearly silent.
+- **Listen.** A ring around your view shows where nearby dinos are making noise. Running is loud. Move slowly and you're nearly silent. Changing dino sets off a roar or screech, so do it before a seeker is near.
 
 ![A red seeker behind a green hider](docs/dinos.jpg)
 
@@ -36,10 +36,11 @@ Windows may say the app is from an unknown publisher: choose **More info**, then
 | Sneak | Push the stick gently | Hold Shift |
 | Look or turn | Your head, right stick | Mouse |
 | Tag | Touch them with your claws | Left click, close up |
-| Special move | Trigger | Space |
-| Fly (Pteranodon) | Flap your arms | Hold Space |
+| Jump | A | Space |
+| Special move | Trigger | Right click |
+| Fly (Pteranodon) | Raise both arms, then flap down | Hold Space |
 | Change dino | B or Y | Q, E, mouse wheel, or 1 to 4 |
-| Roar | A or X | R |
+| Roar | X | R |
 | Menu | Menu button | Esc |
 
 Made with [Godot](https://godotengine.org) 4.7 and Blender. The headset plugin in `addons` has its own licences, included in that folder.

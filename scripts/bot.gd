@@ -104,6 +104,8 @@ func _process(delta: float) -> void:
 		side = -side
 		jams += 1
 		climb = 1.6
+		if not dino.flyer():
+			dino.jump()
 		if jams > 3:                 # give up on this spot
 			jams = 0
 			target = null
@@ -135,7 +137,7 @@ func _process(delta: float) -> void:
 		if climb > 0.0:
 			want = me.y + 2.0
 		if me.y < want and dino.stamina > 0.15:
-			dino.flap(1.0)
+			dino.use_ability()
 	dino.simulate(delta)
 
 func _think() -> void:
@@ -205,6 +207,7 @@ func _swap(sp: int) -> void:
 	if swap_cd <= 0.0:
 		swap_cd = 9.0
 		dino.set_species(sp)
+		dino.ability_used.emit("swap%d" % sp)
 		path = PackedVector2Array()
 
 func _seek() -> void:

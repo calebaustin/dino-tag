@@ -137,11 +137,11 @@ static func controls(p: VRPanel, vr: bool) -> void:
 		p.root.add_child(a)
 	else:
 		var y := 100.0
-		for k in [["W A S D", "Run"], ["MOUSE", "Look around"], ["LEFT CLICK", "Swipe your claws to tag"], ["SHIFT", "Sneak: quiet steps"], ["SPACE", "Special move (hold to fly)"], ["Q / E  or  WHEEL", "Change dino"], ["1  2  3  4", "Pick a dino"], ["R", "Roar"], ["ESC", "Menu"], ["F11", "Full screen on or off"]]:
-			p.text(k[0], Rect2(60, y, 380, 46), 32, Color("ff9a3c"), HORIZONTAL_ALIGNMENT_RIGHT)
-			p.text(k[1], Rect2(480, y, 480, 46), 32, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
-			y += 43
-	p.text("RUN: left stick, or squeeze both grips and pump your arms\nSNEAK: push the stick gently    FLY: flap as a Pteranodon\nTAG: be a seeker and touch a dino with your claws" if vr else "You can play with Quest headsets on the same wifi.\nOne of you hosts, and everyone else joins.", Rect2(60, 545, 880, 130), 29, SOFT)
+		for k in [["W A S D", "Run"], ["MOUSE", "Look around"], ["LEFT CLICK", "Swipe your claws to tag"], ["SHIFT", "Sneak: quiet steps"], ["SPACE", "Jump (hold to fly)"], ["RIGHT CLICK", "Special move"], ["Q / E  or  WHEEL", "Change dino"], ["1  2  3  4", "Pick a dino"], ["R", "Roar"], ["ESC", "Menu"], ["F11", "Full screen on or off"]]:
+			p.text(k[0], Rect2(60, y, 380, 46), 30, Color("ff9a3c"), HORIZONTAL_ALIGNMENT_RIGHT)
+			p.text(k[1], Rect2(480, y, 480, 46), 30, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
+			y += 39
+	p.text("RUN: left stick, or squeeze both grips and pump your arms\nSNEAK: push the stick gently    FLY: arms up, then flap\nTAG: be a seeker and touch a dino with your claws" if vr else "You can play with Quest headsets on the same wifi.\nOne of you hosts, and everyone else joins.", Rect2(60, 545, 880, 130), 29, SOFT)
 
 static func rules(p: VRPanel) -> void:
 	p.clear()
@@ -178,7 +178,7 @@ static func picker(p: VRPanel, cur: int, team: Color) -> void:
 				p.text(["SPEED", "REACH", "ESCAPE"][b], Rect2(r.position.x + 12 + b * 70, r.end.y - 36, 70, 24), 14, SOFT)
 	var c2: Dictionary = Species.of(cur)
 	p.card(Rect2(150, 284, 700, 62), Color(0.05, 0.09, 0.07, 0.94), team, 3)
-	p.text((c2.hint as String).replace("Trigger:", "Space:").replace("Flap your arms.", "Hold Space to fly.") if pc else c2.hint, Rect2(150, 284, 700, 62), 30)
+	p.text((c2.hint as String).replace("Trigger:", "Right click:").replace("Flap your arms.", "Hold Space to fly.") if pc else c2.hint, Rect2(150, 284, 700, 62), 30)
 
 static func strip(p: VRPanel, clock: String, hiders: int, seekers: int, note: String, seeking: bool, loud := 0) -> void:
 	p.clear()
