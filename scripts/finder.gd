@@ -4,8 +4,8 @@ extends Node
 ## Headsets often drop wifi broadcasts, so besides broadcasting we also ask each address on the network directly.
 
 const PORT := 47771
-const ASK := "DINOTAG?3"
-const REPLY := "DINOTAG!3|"
+const ASK := "DINOTAG?4"
+const REPLY := "DINOTAG!4|"
 var udp: PacketPeerUDP
 var hosting := false
 var room := ""

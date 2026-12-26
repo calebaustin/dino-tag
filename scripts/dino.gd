@@ -51,6 +51,8 @@ var tag_label: Label3D
 var marker: MeshInstance3D
 var shadow: MeshInstance3D
 var badge_mat: StandardMaterial3D
+var talk_icon: Sprite3D
+var talking := false             # a teammate we can hear right now
 var net_pos := Vector3.ZERO
 var net_yaw := 0.0
 var last_pos := Vector3.ZERO
@@ -94,6 +96,12 @@ func _init() -> void:
 	marker.mesh = pr
 	marker.material_override = Geo.glow(Species.RED)
 	add_child(marker)
+	talk_icon = Sprite3D.new()
+	talk_icon.texture = load("res://assets/talk.svg")
+	talk_icon.pixel_size = 0.0034
+	talk_icon.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	talk_icon.visible = false
+	add_child(talk_icon)
 	shadow = MeshInstance3D.new()
 	var cy := CylinderMesh.new()
 	cy.top_radius = 0.6
@@ -479,6 +487,11 @@ func _process(delta: float) -> void:
 	tag_label.position.y = top
 	marker.position.y = top + 0.3 + sin(Time.get_ticks_msec() * 0.006) * 0.1
 	marker.rotation.y += delta * 3.0
+	talk_icon.visible = talking and not first_person
+	if talk_icon.visible:
+		talk_icon.position.y = top + (0.85 if marker.visible else 0.42)
+		talk_icon.modulate = color.lightened(0.35) if in_round else Color("a6e04a")
+		talk_icon.scale = Vector3.ONE * (1.0 + 0.12 * sin(Time.get_ticks_msec() * 0.012))
 	marker.visible = seeker and in_round and not first_person
 	# names of hiders only show up close, so they don't give a hiding spot away
 	var cam := get_viewport().get_camera_3d()

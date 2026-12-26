@@ -11,7 +11,8 @@ const HIDE_TIME := 15.0
 const SEEKER_BOT := -9
 const HOME := Vector3(-1.0, 0, 12.8)          # where you stand on the home screen
 const STAGE := Vector3(3.4, 0, 11.9)          # where the dinos show off
-const VERSION := "1.4"
+const VERSION := "1.6"
+const WITH_CONTROLS := ["home", "host", "wait", "joining", "rules", "pause"]      # screens with the controls card beside them
 
 var phase: int = Phase.LOBBY
 var clock := 0.0
@@ -34,6 +35,8 @@ var card: VRPanel
 var finder: Finder
 var sfx: Sfx
 var jungle: Jungle
+var voice: VoiceChat
+var talk_key := ""
 var page := ""
 var send_t := 0.0
 var sync_t := 0.0
@@ -68,6 +71,9 @@ func _ready() -> void:
 	add_child(jungle)
 	sfx = Sfx.new()
 	add_child(sfx)
+	voice = VoiceChat.new()
+	voice.spoke.connect(_speak)
+	add_child(voice)
 	finder = Finder.new()
 	add_child(finder)
 	player = Player.new()
@@ -442,6 +448,44 @@ func _move(id: int, p: Vector3, v: Vector3, y: float, hq: Quaternion, l: Vector3
 		return
 	dinos[id].net_update(p, v, y, hq, l, r, clampi(sp, 0, 3), in_air, sent, Time.get_ticks_msec() * 0.001)
 
+# ---------------------------------------------------------------- voice
+
+## During a round you only hear your own side. Before and after, everyone hears everyone.
+func same_team(a: int, b: int) -> bool:
+	return roster.has(a) and roster.has(b) and (not _playing() or seekers.has(a) == seekers.has(b))
+
+func _speak(piece: PackedByteArray) -> void:
+	for id in roster:
+		if id > 0 and id != my_id and same_team(my_id, id):
+			_voice.rpc_id(id, piece)
+
+@rpc("any_peer", "call_remote", "unreliable_ordered", 2)
+func _voice(piece: PackedByteArray) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if args.has("log"):
+		_note_voice(id)
+	if same_team(id, my_id):
+		voice.hear(id, piece)
+
+func _voice_tick() -> void:
+	voice.listen((online or args.has("shots")) and Prefs.voice != VoiceChat.OFF and player.dino != null)
+	voice.held = Input.is_physical_key_pressed(KEY_V) and page != "name" if not args.has("talk") else true
+	var rows := []
+	if voice.sending:
+		rows.append({"name": "YOU", "col": player.dino.color if _playing() and player.dino else Screens.LIME})
+	for id in dinos:
+		var d: Dino = dinos[id]
+		d.talking = id != my_id and voice.talking(id)
+		if d.talking:
+			rows.append({"name": roster[id].name if roster.has(id) else "", "col": d.color if _playing() else Screens.LIME})
+	player.chips.visible = not rows.is_empty() and not page in WITH_CONTROLS
+	var key := str(rows, voice.status())
+	if key != talk_key:
+		talk_key = key
+		Screens.talkers(player.chips, rows)
+		if page in ["host", "wait"]:
+			_lobby()
+
 @rpc("any_peer", "call_local", "reliable")
 func _fx(id: int, kind: String, pos: Vector3) -> void:
 	var d: Dino = dinos.get(id)
@@ -716,6 +760,7 @@ func _process(delta: float) -> void:
 				if d.owned:
 					_move.rpc(d.pid, d.global_position, d.velocity, d.yaw, d.head_rot.get_rotation_quaternion(), d.lh, d.rh, d.species, d.air, Time.get_ticks_msec() * 0.001)
 	_menu_tick(delta)
+	_voice_tick()
 	_hud()
 
 ## Your heart pounds when a seeker is close.
@@ -818,7 +863,7 @@ func _go(to: String, note := "") -> void:
 				list_key = ""
 			Screens.menu(menu, "LOOKING..." if to == "join" else "JOINING...", [["leave", "BACK"]], "Someone needs to choose HOST GAME first", "Looking for games on this wifi" if to == "join" else "")
 		"pause":
-			Screens.menu(menu, "MENU", [["close", "BACK TO GAME"], ["leave", "LEAVE GAME"]], "The round keeps going while this is open")
+			Screens.menu(menu, "MENU", [["close", "BACK TO GAME"]] + ([["voice", "TEAM VOICE: " + Prefs.voice_name()]] if online else []) + [["leave", "LEAVE GAME"]], "The round keeps going while this is open")
 		"results":
 			var rows := []
 			var ids := roster.keys()
@@ -841,14 +886,14 @@ func _lobby(note := "") -> void:
 	var rows := []
 	for id in roster.keys().filter(func(i): return i > 0) + roster.keys().filter(func(i): return i < 0 and i != SEEKER_BOT):
 		if dinos.has(id):
-			rows.append({"name": roster[id].name, "sp": dinos[id].species, "tag": "CPU" if id < 0 else ("You" if id == my_id else ("Host" if id == 1 else "Ready")), "me": id == my_id, "cpu": id < 0})
+			rows.append({"name": roster[id].name, "sp": dinos[id].species, "tag": "CPU" if id < 0 else ("You" if id == my_id else ("Host" if id == 1 else "Ready")), "me": id == my_id, "cpu": id < 0, "talk": voice.sending if id == my_id else voice.talking(id)})
 	var cpu := roster.has(SEEKER_BOT)
-	var key := str(rows, cpu, note, page)
+	var key := str(rows, cpu, note, page, voice.status())
 	if key == lobby_key and menu.visible:
 		return
 	lobby_key = key
 	var hosts_room: String = room if _is_host() else str(roster[1].name) + "'S GAME"
-	Screens.lobby(menu, hosts_room, rows, _is_host(), cpu, MAX_PLAYERS, note if note != "" else ("The CPU seeker is one extra, so all of you can hide" if cpu else "One of you seeks first, and you take turns"))
+	Screens.lobby(menu, hosts_room, rows, _is_host(), cpu, MAX_PLAYERS, note if note != "" else ("The CPU seeker is one extra, so all of you can hide" if cpu else "One of you seeks first, and you take turns"), voice.status())
 
 func _type(ch: String) -> void:
 	if ch == "<":
@@ -915,16 +960,17 @@ func _place_menu() -> void:
 	var flat := Basis.looking_at(f, Vector3.UP)
 	if player.vr:
 		menu.global_transform = Transform3D(flat, eye + f * 1.75 - Vector3.UP * 0.05)
-		var g := f.rotated(Vector3.UP, -0.82)
+		var g := f.rotated(Vector3.UP, 0.82 if page == "home" else -0.82)      # at home a dino stands on the right
 		card.global_transform = Transform3D(Basis.looking_at(g, Vector3.UP), eye + g * 1.95 - Vector3.UP * 0.05)
 	else:       # on a monitor: closer, and shifted left when something sits beside it
-		var pair := page in ["rules", "pause"]
+		var pair := page in WITH_CONTROLS
 		var shift := 0.72 if pair else (0.55 if stage_dino != null or page == "home" else 0.0)
 		menu.global_transform = Transform3D(flat, eye + f * 1.3 - side * shift)
-		card.global_transform = Transform3D(flat, eye + f * 1.42 + side * 0.84)
+		var low := 0.3 if page == "home" else 0.0       # leave the dino's head showing above it
+		card.global_transform = Transform3D(flat, eye + f * 1.42 + side * 0.84 - Vector3.UP * low)
 		player.pitch = 0.0
 	menu.visible = true
-	card.visible = page in ["rules", "pause"]
+	card.visible = page in WITH_CONTROLS
 	menu.pop()
 
 func _toggle_menu() -> void:
@@ -989,6 +1035,12 @@ func _press(id: String) -> void:
 					player.full_screen(Prefs.full)
 			Prefs.save()
 			Screens.options(menu)
+		"set_voice":
+			Prefs.next_voice(Screens.pc)
+			Screens.options(menu)
+		"voice":
+			Prefs.next_voice(Screens.pc)
+			_go("pause")
 		"solo_hide": _solo(false)
 		"solo_seek": _solo(true)
 		"host": _host()
@@ -1074,6 +1126,10 @@ func _list_games() -> void:
 # ---------------------------------------------------------------- testing: godot --path . -- --shots=folder | --host --auto --log ...
 
 func _test_args() -> void:
+	if args.has("talk"):       # pretend microphone: a wav file
+		_fake_mic(args.talk)
+	if args.has("voicetest"):
+		_voice_test()
 	if args.has("host"):
 		_host()
 		cpu_seeker = not args.has("nocpu")
@@ -1165,6 +1221,7 @@ func _shots() -> void:
 			_add(7, "MIGHTY HORN")
 			dome = 6
 			_fill_cpu()
+			_pretend_talk([7])
 			_sync_dinos()
 			dinos[7].set_species(1, false)
 		_go(pg)
@@ -1174,12 +1231,21 @@ func _shots() -> void:
 	player.vr = true            # how the headset lays it out
 	Screens.pc = false
 	player.rotation.y = _home_yaw()
-	for pg in ["home", "options"]:
+	Screens.controls(card, true)
+	for pg in ["home", "options", "host"]:
+		if pg == "host":
+			_host()
 		_go(pg)
 		await get_tree().create_timer(1.8).timeout
 		await _snap(dir + "/vr_" + pg + ".png")
+	_close_menu()
+	player.show_picker()
+	await get_tree().create_timer(0.4).timeout
+	await _snap(dir + "/vr_picker.png")
+	player.picker_t = 0.0
 	player.vr = false
 	Screens.pc = true
+	Screens.controls(card, false)
 	_leave()
 	_close_menu()
 	card.visible = false
@@ -1216,6 +1282,7 @@ func _shots() -> void:
 	player.cam.current = true
 	Prefs.dome = 6
 	_solo(false)
+	_pretend_talk([-1, -2])
 	for i in 4:
 		player.dino.set_species(i)
 		player.show_picker()
@@ -1232,6 +1299,14 @@ func _shots() -> void:
 		o.global_position = player.cam.global_position + player.look().rotated(Vector3.UP, [0.7, -1.6, 2.9][i]) * [6.0, 5.0, 3.0][i]
 	await get_tree().create_timer(0.5).timeout
 	await _snap(dir + "/ring.png")
+	player.picker_t = 0.0
+	seekers = {-9: true}
+	_sync_dinos()
+	for i in 2:
+		dinos[-1 - i].set_process(true)
+		dinos[-1 - i].global_position = player.dino.global_position + player.look().rotated(Vector3.UP, [0.12, -0.35][i]) * [4.0, 5.0][i]
+	await get_tree().create_timer(0.2).timeout
+	await _snap(dir + "/talk.png")
 	_finish("seeker")
 	await get_tree().create_timer(0.5).timeout
 	await _snap(dir + "/results.png")
@@ -1610,4 +1685,91 @@ func _abilities() -> void:
 			cam.look_at_from_position(Vector3(STAGE.x - far2 * 0.97, y + 1.9, STAGE.z + far2 * 0.24), Vector3(STAGE.x, y + [1.1, 1.0, 1.2, 1.7][sh[1]], STAGE.z))
 			await _snap("%s/%s.png" % [args.abilities, sh[0]])
 			m.queue_free()
+	get_tree().quit()
+
+func _fake_mic(path: String) -> void:
+	var w := AudioStreamWAV.load_from_file(path)
+	for i in w.data.size() / 2:
+		var v := w.data.decode_s16(i * 2) / 32768.0
+		voice.fake.append(Vector2(v, v))
+	Prefs.voice = VoiceChat.OPEN
+
+func _pretend_talk(ids: Array) -> void:
+	voice.listen(true)
+	for id in ids:
+		voice.hear(id, VoiceChat.pack(PackedFloat32Array(range(VoiceChat.PIECE).map(func(_i): return 0.0)), 1.0))
+		voice.talkers[id].last = INF
+	voice.sending = true
+
+var heard := {}
+## Test log: counts who we heard, and shouts if the other team's speech ever reaches us.
+func _note_voice(id: int) -> void:
+	var side := "%s %s" % [Phase.keys()[phase], "same" if same_team(id, my_id) else "OTHER TEAM"]
+	var k := "%s from %s" % [side, roster[id].name if roster.has(id) else "?"]
+	if not heard.has(k):
+		heard[k] = 0
+		get_tree().create_timer(3.0).timeout.connect(func(): print("VOICE %s heard %s x%d" % [roster[my_id].name, k, heard[k]]))
+	heard[k] += 1
+
+## Sends recorded speech through everything except the wifi, and measures what comes out.
+func _voice_test() -> void:
+	voice.mic_on = true
+	voice.set_process(false)
+	var clean := voice.fake
+	var out: Array[PackedByteArray] = []
+	voice.spoke.connect(func(b): out.append(b))
+	# quality of the squash alone
+	var mono := PackedFloat32Array()
+	for v in clean:
+		mono.append(v.x)
+	var t0 := Time.get_ticks_usec()
+	var b := VoiceChat.pack(mono, 1.0)
+	var t1 := Time.get_ticks_usec()
+	var back := VoiceChat.unpack(b)
+	var t2 := Time.get_ticks_usec()
+	var sig := 0.0
+	var err := 0.0
+	for i in mono.size():
+		sig += mono[i] * mono[i]
+		err += (mono[i] - back[i].x) ** 2
+	var snr := 10.0 * log(sig / err) / log(10.0)
+	var secs := mono.size() / float(VoiceChat.RATE)
+	print("VOICETEST quality %.0f dB over %.1fs, packing %.1f ms and unpacking %.1f ms per second of speech" % [snr, secs, (t1 - t0) / 1000.0 / secs, (t2 - t1) / 1000.0 / secs])
+	# a 48 kHz microphone: 2 s of quiet room, the speech, 2 s of quiet room
+	var feed := PackedVector2Array()
+	for i in 96000:
+		feed.append(Vector2.ONE * randf_range(-0.004, 0.004))
+	for v in clean:
+		for k in 3:
+			feed.append(v + Vector2.ONE * randf_range(-0.004, 0.004))
+	for i in 96000:
+		feed.append(Vector2.ONE * randf_range(-0.004, 0.004))
+	Prefs.voice = VoiceChat.OPEN
+	var quiet_sent := 0
+	var speech_sent := 0
+	var spent := 0
+	for i in range(0, feed.size(), 667):
+		voice.hang = maxf(0.0, voice.hang - 667.0 / 48000.0)
+		var n := out.size()
+		var a := Time.get_ticks_usec()
+		voice._take(feed.slice(i, i + 667), 48000.0)
+		spent += Time.get_ticks_usec() - a
+		if i < 96000 - 2000 or i > feed.size() - 96000 + 30000:
+			quiet_sent += out.size() - n
+		else:
+			speech_sent += out.size() - n
+	print("VOICETEST quiet room sent %d pieces, speech sent %d of about %d, microphone work %.1f ms per second" % [quiet_sent, speech_sent, int(secs * 25), spent / 1000.0 / (feed.size() / 48000.0)])
+	# hold to talk
+	Prefs.voice = VoiceChat.HOLD
+	voice.hang = 0.0
+	voice.sending = false
+	var n0 := out.size()
+	voice.held = false
+	voice._take(feed.slice(100000, 148000), 48000.0)
+	var closed := out.size() - n0
+	voice.held = true
+	voice._take(feed.slice(100000, 148000), 48000.0)
+	var opened := out.size() - n0 - closed
+	print("VOICETEST hold V: %d pieces with it up, %d with it down" % [closed, opened])
+	print("VOICETEST ", "PASS" if snr > 25.0 and quiet_sent == 0 and speech_sent > secs * 25 * 0.7 and closed == 0 and opened >= 24 else "FAIL")
 	get_tree().quit()

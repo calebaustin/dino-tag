@@ -12,6 +12,8 @@ Get the latest version from the **Releases** page.
 | Meta Quest 2 or newer | `DinoTag.apk` | Turn on Developer Mode, install with SideQuest, then open it from Unknown Sources |
 | Windows PC (64-bit) | `DinoTag-Windows.exe` | Double-click it. Nothing to install |
 
+On Quest, look in your library under **Unknown Sources**. Quest lists every game installed outside its store there.
+
 Windows may say the app is from an unknown publisher: choose **More info**, then **Run anyway**. If the firewall asks, allow **private networks**, or others can't join your game.
 
 ## Play together
@@ -29,6 +31,13 @@ Windows may say the app is from an unknown publisher: choose **More info**, then
 - **Listen.** A ring around your view shows where nearby dinos are making noise. Running is loud. Move slowly and you're nearly silent. Changing dino sets off a roar or screech, so do it before a seeker is near.
 
 ![A red seeker behind a green hider](docs/dinos.jpg)
+
+## Talk to your team
+- During a round only your own side hears you, so hiders can plan in secret. Get caught and you switch to the seekers' channel. In the lobby and on the score screen everyone hears everyone.
+- **Quest:** just talk. The first time, allow the microphone when the headset asks. **PC:** hold V.
+- A speaker icon shows who is talking, above their dino and in a list on the left.
+- Turn it off or change it in Settings, or from the menu during a game.
+- Voice goes straight between players on your wifi and is never recorded. If you're all in one room, headphones or voice off avoids an echo.
 
 ## Pick your dino
 | Dino | Best at | Signature move |
@@ -50,8 +59,9 @@ A seeker's lunge or charge tags whoever it hits.
 | Jump | A | Space |
 | Special move | Trigger (hold for Raptor and T-Rex) | Right click (hold for Raptor and T-Rex) |
 | Fly (Pteranodon) | Raise both arms, then flap down | Hold Space |
-| Change dino | B or Y | Q, E, mouse wheel, or 1 to 4 |
+| Change dino (shows each ability) | B or Y | Q, E, mouse wheel, or 1 to 4 |
 | Roar | X | R |
+| Talk to your team | Just speak | Hold V |
 | Menu | Menu button | Esc |
 
 Made with [Godot](https://godotengine.org) 4.7 and Blender. The headset plugin in `addons` has its own licences, included in that folder.

@@ -7,13 +7,13 @@ const TRIKE := 1
 const PTERA := 2
 const REX := 3
 const LIST := [
-	{"file": "raptor", "name": "RAPTOR", "move": "SPRINT", "hint": "Hold trigger: sprint until you tire",
+	{"file": "raptor", "name": "RAPTOR", "move": "SPRINT", "ability": "SPRINT", "hint": "Hold trigger: sprint until you tire",
 		"speed": 6.2, "accel": 16.0, "eye": 1.6, "reach": 0.62, "arm": 1.35, "cool": 0.6, "gravity": 16.0, "bars": [5, 2, 4]},
-	{"file": "trike", "name": "TRICERATOPS", "move": "CHARGE", "hint": "Trigger: charge until you hit a wall",
+	{"file": "trike", "name": "TRICERATOPS", "move": "CHARGE", "ability": "FULL CHARGE", "hint": "Trigger: charge until you hit a wall",
 		"speed": 4.9, "accel": 9.0, "eye": 1.35, "reach": 0.8, "arm": 1.4, "cool": 3.0, "gravity": 18.0, "bars": [2, 3, 3]},
-	{"file": "ptera", "name": "PTERANODON", "move": "FLY", "hint": "Flap your arms. Only flyers tag flyers",
+	{"file": "ptera", "name": "PTERANODON", "move": "FLY", "ability": "FLIGHT", "hint": "Flap your arms. Only flyers tag flyers",
 		"speed": 5.2, "accel": 9.0, "eye": 1.45, "reach": 0.8, "arm": 1.5, "cool": 0.45, "gravity": 14.0, "bars": [5, 3, 5]},
-	{"file": "rex", "name": "T-REX", "move": "LUNGE", "hint": "Hold trigger, let go to lunge",
+	{"file": "rex", "name": "T-REX", "move": "LUNGE", "ability": "CHARGED LUNGE", "hint": "Hold trigger, let go to lunge",
 		"speed": 5.3, "accel": 7.0, "eye": 2.65, "reach": 1.1, "arm": 1.8, "cool": 1.2, "gravity": 18.0, "bars": [3, 5, 3]},
 ]
 const AIR_SPEED := 9.5

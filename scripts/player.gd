@@ -20,6 +20,7 @@ var message: Label3D
 var hud: VRPanel
 var picker: VRPanel
 var picker_t := 0.0
+var chips: VRPanel           # who is talking
 var blind := false
 var dark := 0.0
 var vignette: ShaderMaterial
@@ -99,8 +100,12 @@ func _ready() -> void:
 	ring.position = Vector3(0, 0, -2.05)
 	ring.visible = false
 	cam.add_child(ring)
-	picker = VRPanel.new(Vector2i(1000, 352), 1.25, true)
-	picker.position = Vector3(0, -0.5, -1.7)
+	chips = VRPanel.new(Vector2i(440, 420), 0.62, true)
+	chips.position = Vector3(-0.98, 0.05, -2.0)
+	chips.visible = false
+	cam.add_child(chips)
+	picker = VRPanel.new(Vector2i(1200, 500), 1.45, true)
+	picker.position = Vector3(0, -0.46, -1.7)
 	picker.rotation.x = -0.25
 	picker.visible = false
 	cam.add_child(picker)
@@ -136,8 +141,10 @@ func setup_desktop() -> void:
 	hud.position = Vector3(0, 1.22, -2.0)
 	ring.scale = Vector3.ONE * 1.25
 	hud.rotation.x = 0.0
-	picker.scale = Vector3.ONE * 1.25
-	picker.position = Vector3(0, -0.92, -1.7)
+	chips.scale = Vector3.ONE * 1.4
+	chips.position = Vector3(-2.35, 0.3, -2.0)
+	picker.scale = Vector3.ONE * 1.4
+	picker.position = Vector3(0, -0.96, -1.7)
 	picker.rotation.x = 0.0
 
 func _button(b: String, i: int) -> void:
@@ -346,7 +353,7 @@ func _build_hands() -> void:
 
 func show_picker() -> void:
 	Screens.picker(picker, dino.species, dino.color if dino.in_round else Color("ffb03a"))
-	picker_t = 2.6
+	picker_t = 3.5
 
 func _hands(delta: float) -> void:
 	var eye := cam.global_position
