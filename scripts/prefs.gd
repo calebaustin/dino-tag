@@ -1,0 +1,46 @@
+class_name Prefs
+extends RefCounted
+## What this headset or computer remembers: your name and settings.
+const FILE := "user://settings.cfg"
+const FIRST := ["SWIFT", "MIGHTY", "SNEAKY", "CRAFTY", "BOLD", "TINY", "WILD", "LUCKY"]
+const LAST := ["REX", "CLAW", "FANG", "HORN", "TAIL", "WING", "ROAR", "EGG"]
+static var player_name := ""
+static var ring := true
+static var smooth_turn := false
+static var comfort := true
+static var mouse := 1.0
+static var full := true
+static var saving := true
+
+static func load_all() -> void:
+	var c := ConfigFile.new()
+	c.load(FILE)
+	player_name = clean(str(c.get_value("you", "name", "")))
+	ring = bool(c.get_value("game", "ring", true))
+	smooth_turn = bool(c.get_value("game", "smooth_turn", false))
+	comfort = bool(c.get_value("game", "comfort", true))
+	mouse = clampf(float(c.get_value("game", "mouse", 1.0)), 0.25, 3.0)
+	full = bool(c.get_value("game", "full", true))
+	if player_name == "":
+		player_name = surprise()
+		save()
+
+static func save() -> void:
+	if not saving:
+		return
+	var c := ConfigFile.new()
+	c.set_value("you", "name", player_name)
+	for k in ["ring", "smooth_turn", "comfort", "mouse", "full"]:
+		c.set_value("game", k, {"ring": ring, "smooth_turn": smooth_turn, "comfort": comfort, "mouse": mouse, "full": full}[k])
+	c.save(FILE)
+
+static func surprise() -> String:
+	return FIRST.pick_random() + " " + LAST.pick_random()
+
+## Letters, numbers and single spaces, 12 at most. Names from other players go through this too.
+static func clean(s: String) -> String:
+	var out := ""
+	for ch in s.to_upper().left(40):
+		if (ch >= "A" and ch <= "Z") or (ch >= "0" and ch <= "9") or (ch == " " and out != "" and not out.ends_with(" ")):
+			out += ch
+	return out.left(12).strip_edges()

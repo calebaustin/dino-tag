@@ -1,0 +1,13 @@
+.godot/
+/android/
+/build/
+# finished downloads go on the Releases page, not in the code
+*.apk
+*.exe
+*.zip
+# the signing key stays private
+signing/
+*.keystore
+# Blender's raw output, remade by the art scripts
+art/out/
+.DS_Store

@@ -1,0 +1,351 @@
+class_name Dino
+extends CharacterBody3D
+## One dino in the arena: yours, a friend's over wifi, or a computer player.
+## The machine that owns a dino moves it; everyone else just smooths towards the last update.
+
+signal ability_used(kind: String)
+signal landed
+signal stepped
+
+var pid := 0
+var species := -1
+var title := ""
+var color := Species.GREEN
+var owned := false          # simulated here
+var first_person := false   # hide the body, it's us
+var seeker := false
+var in_round := false
+var frozen := 0.0           # seconds left standing still (just caught)
+var swap_t := 0.0            # just changed dino: either tag rule applies
+
+var wish := Vector3.ZERO    # desired horizontal direction, length 0..1
+var aim := Vector3.FORWARD
+var yaw := 0.0
+var head_rot := Basis.IDENTITY   # relative to the body
+var lh := Vector3.INF            # hand positions relative to the body
+var rh := Vector3.INF
+var cooldown := 0.0
+var slow := 0.0
+var charge := 0.0
+var pounce := 0.0
+var stamina := 1.0
+var shift_t := 0.0               # just transformed: can't tag or be tagged
+var air := false
+var flap_glow := 0.0
+var bumped := {}
+
+var model: DinoModel
+var holo: MeshInstance3D
+var tag_label: Label3D
+var marker: MeshInstance3D
+var shadow: MeshInstance3D
+var badge_mat: StandardMaterial3D
+var net_pos := Vector3.ZERO
+var net_yaw := 0.0
+var last_pos := Vector3.ZERO
+var seen_speed := 0.0
+var step_acc := 0.0
+var noise := 0.0                 # 0 silent .. 1 roaring, worked out the same way on every machine
+var burst := 0.0                 # a sudden noise (roar, stomp, flap) dying away
+var leafy := false
+var snaps := []                  # recent updates from the owner: [time, pos, vel, yaw, head, lh, rh, air]
+var clock_gap := INF             # their clock compared with ours
+
+func _init() -> void:
+	collision_layer = 2
+	collision_mask = 1
+	floor_snap_length = 0.35
+	floor_max_angle = deg_to_rad(52)
+	floor_constant_speed = true     # same pace up and down stairs
+	var s := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.42
+	cap.height = 1.4
+	s.shape = cap
+	s.position.y = 0.7
+	add_child(s)
+	model = DinoModel.new()
+	add_child(model)
+	badge_mat = Geo.glow(Color.WHITE)
+	tag_label = Label3D.new()
+	tag_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag_label.pixel_size = 0.0045
+	tag_label.font_size = 56
+	tag_label.outline_size = 16
+	add_child(tag_label)
+	marker = MeshInstance3D.new()
+	var pr := CylinderMesh.new()
+	pr.top_radius = 0.2
+	pr.bottom_radius = 0.0
+	pr.height = 0.36
+	pr.radial_segments = 4
+	pr.rings = 1
+	marker.mesh = pr
+	marker.material_override = Geo.glow(Species.RED)
+	add_child(marker)
+	shadow = MeshInstance3D.new()
+	var cy := CylinderMesh.new()
+	cy.top_radius = 0.6
+	cy.bottom_radius = 0.6
+	cy.height = 0.01
+	cy.radial_segments = 14
+	shadow.mesh = cy
+	shadow.material_override = Geo.glow(Color(0, 0.05, 0, 0.35))
+	shadow.top_level = true
+	add_child(shadow)
+	holo = MeshInstance3D.new()
+	var hc := CylinderMesh.new()
+	hc.top_radius = 1.1
+	hc.bottom_radius = 1.1
+	hc.height = 4.0
+	hc.cap_top = false
+	hc.cap_bottom = false
+	hc.radial_segments = 16
+	holo.mesh = hc
+	holo.material_override = Geo.glow(Color(0.25, 0.75, 1.0, 0.35))
+	holo.position.y = 2.0
+	holo.visible = false
+	add_child(holo)
+
+func info() -> Dictionary:
+	return Species.of(species)
+
+func set_species(s: int, effect := true) -> void:
+	if s == species:
+		return
+	species = s
+	model.build(s)
+	model.set_badge(badge_mat)
+	model.headless = first_person
+	model.visible = not first_person or s == Species.PTERA   # flyers see their own wings
+	model.position.z = 0.0
+	set_team(seeker, in_round)
+	charge = 0.0
+	stamina = 1.0
+	if effect:
+		shift_t = 0.7
+		swap_t = 1.5
+		holo.visible = true
+
+func set_team(is_seeker: bool, playing: bool) -> void:
+	seeker = is_seeker
+	in_round = playing
+	color = Species.RED if seeker else Species.GREEN
+	badge_mat.albedo_color = color if playing else Color("38b6ff")
+	if species >= 0:
+		model.set_team(Species.RED_SKIN if seeker else Species.GREEN_SKIN, 0.68 if playing else 0.0, 0.5 if playing and seeker else 0.0)
+
+func flyer() -> bool:
+	return species == Species.PTERA
+
+func body_mid() -> Vector3:
+	return global_position + Vector3.UP * minf(1.0, float(info().eye) * 0.6)
+
+## Distance from a point to this dino's body (a simple upright line through it).
+func dist_to(p: Vector3) -> float:
+	var top := float(info().eye) * 0.95
+	var q := global_position + Vector3.UP * clampf(p.y - global_position.y, 0.25, top)
+	return p.distance_to(q)
+
+func use_ability() -> bool:
+	if cooldown > 0.0 or shift_t > 0.0 or frozen > 0.0:
+		return false
+	var flat := Vector3(aim.x, 0, aim.z).normalized()
+	match species:
+		Species.RAPTOR:
+			velocity = flat * 10.5 + Vector3.UP * (5.2 + clampf(aim.y, -0.2, 0.7) * 5.0)
+			pounce = 0.6
+			ability_used.emit("pounce")
+		Species.TRIKE:
+			charge = 1.5
+			bumped.clear()
+			ability_used.emit("charge")
+		Species.PTERA:
+			return flap(1.0)
+		Species.REX:
+			ability_used.emit("stomp")
+	cooldown = info().cool
+	return true
+
+func flap(power: float) -> bool:
+	if species != Species.PTERA or stamina < 0.1 or cooldown > 0.0 or frozen > 0.0:
+		return false
+	stamina -= 0.075
+	cooldown = 0.32
+	velocity.y = minf(maxf(velocity.y, 0.0) + 4.2 * power, 6.0)
+	var flat := Vector3(aim.x, 0, aim.z).normalized()
+	velocity += flat * 2.2 * power
+	flap_glow = 0.4
+	ability_used.emit("flap")
+	return true
+
+func push(v: Vector3) -> void:
+	velocity = v
+	pounce = 0.5
+
+func simulate(delta: float) -> void:
+	var s := info()
+	cooldown = maxf(0.0, cooldown - delta)
+	slow = maxf(0.0, slow - delta)
+	charge = maxf(0.0, charge - delta)
+	pounce = maxf(0.0, pounce - delta)
+	var was_air := air
+	var floor_now := is_on_floor()
+	var speed: float = s.speed * (0.45 if slow > 0.0 else 1.0)
+	if seeker and in_round:
+		speed *= 1.06     # seekers get a small edge
+	frozen = maxf(0.0, frozen - delta)
+	if frozen > 0.0:
+		speed = 0.0
+		charge = 0.0
+	var goal := wish.limit_length(1.0) * speed
+	var acc: float = s.accel
+	var grav: float = s.gravity
+	if species == Species.PTERA:
+		if floor_now:
+			stamina = minf(1.0, stamina + delta * 0.45)
+		else:
+			goal = wish.limit_length(1.0) * Species.AIR_SPEED * (0.5 if slow > 0.0 else 1.0)
+			acc = 7.5
+			if velocity.y < 0.0:
+				grav = 3.0
+	if charge > 0.0:
+		var flat := Vector3(aim.x, 0, aim.z).normalized()
+		goal = flat * 10.0
+		acc = 26.0
+	elif pounce > 0.0 and not floor_now:
+		acc = 1.5
+	var h := Vector3(velocity.x, 0, velocity.z)
+	if floor_now and charge <= 0.0 and (goal.length() < h.length() * 0.95 or goal.dot(h) < 0.0):
+		acc = maxf(acc * 2.2, 26.0)      # feet grip when you stop or turn back, so nobody slides past a hiding spot
+	h = h.move_toward(goal, acc * delta)
+	velocity = Vector3(h.x, velocity.y - grav * delta, h.z)
+	if species == Species.PTERA:
+		velocity.y = maxf(velocity.y, -2.6)
+	move_and_slide()
+	air = not is_on_floor()
+	if was_air and not air:
+		landed.emit()
+	_keep_inside()
+
+func _keep_inside() -> void:
+	var p := global_position
+	var flat := Vector2(p.x, p.z)
+	if flat.length() > Jungle.R - 0.4:
+		flat = flat.normalized() * (Jungle.R - 0.4)
+		p.x = flat.x
+		p.z = flat.y
+	var roof := Jungle.ceiling(p.x, p.z) - 1.9
+	if p.y > roof and p.y > 1.5:
+		p.y = maxf(roof, 1.5)
+		velocity.y = minf(velocity.y, 0.0)
+	if p.y < -4.0:
+		p.y = 4.0
+	global_position = p
+
+const DELAY := 0.1      # friends are shown a tenth of a second late, which hides wifi hiccups
+
+func net_update(p: Vector3, v: Vector3, y: float, hq: Quaternion, l: Vector3, r: Vector3, sp: int, in_air: bool, sent: float, now: float) -> void:
+	if not snaps.is_empty() and sent <= snaps[-1][0]:
+		return
+	var gap := now - sent
+	clock_gap = gap if clock_gap == INF or gap < clock_gap else lerpf(clock_gap, gap, 0.01)
+	if snaps.is_empty() or (snaps[-1][1] as Vector3).distance_to(p) > 5.0:      # first sight, or a new spawn: don't glide there
+		snaps.clear()
+		global_position = p
+		last_pos = p
+	snaps.append([sent, p, v, y, hq.normalized(), l, r, in_air])
+	if snaps.size() > 24:
+		snaps.pop_front()
+	if sp != species:
+		set_species(sp)
+
+## Glide along the curve between a friend's last updates.
+func smooth(now: float) -> void:
+	var t := now - clock_gap - DELAY
+	while snaps.size() > 2 and snaps[1][0] <= t:
+		snaps.pop_front()
+	var a: Array = snaps[0]
+	var b: Array = snaps[mini(1, snaps.size() - 1)]
+	if t >= b[0] or snaps.size() < 2:       # nothing newer yet: carry on the same way for a moment
+		var on := clampf(t - b[0], 0.0, 0.2)
+		global_position = b[1] + b[2] * on
+		a = b
+	var span := maxf(0.001, b[0] - a[0])
+	var u := clampf((t - a[0]) / span, 0.0, 1.0)
+	if a != b:
+		var u2 := u * u
+		var u3 := u2 * u
+		global_position = (a[1] as Vector3) * (2 * u3 - 3 * u2 + 1) + (a[2] as Vector3) * ((u3 - 2 * u2 + u) * span) \
+			+ (b[1] as Vector3) * (3 * u2 - 2 * u3) + (b[2] as Vector3) * ((u3 - u2) * span)
+	yaw = lerp_angle(a[3], b[3], u)
+	head_rot = Basis((a[4] as Quaternion).slerp(b[4], u))
+	lh = (a[5] as Vector3).lerp(b[5], u) if a[5] != Vector3.INF and b[5] != Vector3.INF else b[5]
+	rh = (a[6] as Vector3).lerp(b[6], u) if a[6] != Vector3.INF and b[6] != Vector3.INF else b[6]
+	air = b[7]
+	velocity = b[2]
+
+const LOUD := [0.75, 0.95, 0.6, 1.1]       # raptors pad, a T-Rex thuds
+
+## Slow steps are nearly silent; running carries across the dome.
+func _listen(delta: float) -> void:
+	burst = maxf(0.0, burst - delta * 0.9)
+	var n := 0.0
+	if seen_speed > 0.4:
+		n = (0.05 + 0.75 * smoothstep(2.2, 5.6, seen_speed)) * float(LOUD[species]) * (1.2 if leafy and not air else 1.0)
+	if air:
+		n *= 0.5
+	noise = clampf(maxf(n, burst), 0.0, 1.0)
+
+func hear_range() -> float:
+	return 2.0 + 16.0 * noise if noise > 0.02 else 0.0
+
+## How clearly this dino is heard from so many metres away, 0 to 1.
+func heard_from(dist: float) -> float:
+	var r := hear_range()
+	return clampf((1.0 - dist / r) * (0.45 + noise), 0.0, 1.0) if r > 0.0 and dist < r else 0.0
+
+func _process(delta: float) -> void:
+	if species < 0:
+		return
+	if not owned:
+		if not snaps.is_empty():
+			smooth(Time.get_ticks_msec() * 0.001)
+		elif net_pos != Vector3.ZERO:
+			global_position = net_pos
+			yaw = net_yaw
+	shift_t = maxf(0.0, shift_t - delta)
+	swap_t = maxf(0.0, swap_t - delta)
+	holo.visible = shift_t > 0.0 and not first_person
+	flap_glow = maxf(0.0, flap_glow - delta)
+	model.rotation.y = yaw
+	if first_person:
+		model.position = Basis(Vector3.UP, yaw) * Vector3(0, -0.12, 0.42)
+	model.scale = Vector3.ONE * (1.0 if shift_t <= 0.0 else lerpf(1.0, 0.35, shift_t / 0.7))
+	var d := global_position - last_pos
+	last_pos = global_position
+	var sp := Vector2(d.x, d.z).length() / maxf(delta, 0.001)
+	seen_speed = lerpf(seen_speed, minf(sp, 14.0), 1.0 - exp(-14.0 * delta))
+	_listen(delta)
+	if not air:
+		step_acc += Vector2(d.x, d.z).length()
+		if step_acc > (2.4 if species == Species.REX else 1.5):
+			step_acc = 0.0
+			stepped.emit()
+	if model.visible:
+		model.animate(delta, sp, air, head_rot, lh, rh, 1.0 if air and d.y > -0.005 else 0.25)
+	var top := float(info().eye) * 1.25 + 0.35
+	tag_label.position.y = top
+	marker.position.y = top + 0.3 + sin(Time.get_ticks_msec() * 0.006) * 0.1
+	marker.rotation.y += delta * 3.0
+	marker.visible = seeker and in_round and not first_person
+	# names of hiders only show up close, so they don't give a hiding spot away
+	var cam := get_viewport().get_camera_3d()
+	tag_label.visible = not first_person and (seeker or not in_round or (cam and cam.global_position.distance_to(global_position) < 3.0))
+	tag_label.text = title
+	tag_label.modulate = color if in_round else Color.WHITE
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 0.6, global_position - Vector3.UP * 14.0, 1))
+	shadow.visible = not hit.is_empty()
+	if shadow.visible:
+		var n: Vector3 = hit.normal
+		shadow.global_transform = Transform3D(Basis(Quaternion(Vector3.UP, n)) if n.y > 0.1 else Basis.IDENTITY, hit.position + n * 0.03)
