@@ -12,10 +12,14 @@ static var mouse := 1.0
 static var full := true
 static var dome := 4           # players in the dome, CPU players included
 static var voice := 1          # VoiceChat.OFF, OPEN or HOLD
-static var map := 0            # the host's last choice of map (3 is random)
+static var map := 0            # the host's last choice of map
 static var xp := 0
 static var skins := [0, 0, 0, 0]   # unlocked skins for each dino, one bit each
 static var worn := [0, 0, 0, 0]    # the skin each dino wears
+static var have := {"wear": 0, "call": 0, "theme": 0, "badge": 0}      # unlocked, one bit each
+static var use := {"wear": 0, "call": 0, "theme": 0, "badge": 0}       # chosen
+static var times := {}         # "map_dino" -> best time round that course
+static var medals := {}        # "map_dino" -> best medal, 1 bronze to 3 gold
 static var last_host := ""     # where the last game was, so it's tried first
 static var saving := true
 
@@ -29,12 +33,22 @@ static func load_all() -> void:
 	mouse = clampf(float(c.get_value("game", "mouse", 1.0)), 0.25, 3.0)
 	full = bool(c.get_value("game", "full", true))
 	dome = clampi(int(c.get_value("game", "dome", 4)), 2, 6)
-	map = clampi(int(c.get_value("game", "map", 0)), 0, 3)
+	map = clampi(int(c.get_value("game", "place", 0)), 0, Land.RANDOM)
+	if not c.has_section_key("game", "place") and c.has_section_key("game", "map"):      # before version 1.9, 3 meant random
+		map = [0, 1, 2, Land.RANDOM][clampi(int(c.get_value("game", "map", 0)), 0, 3)]
 	xp = clampi(int(c.get_value("you", "xp", 0)), 0, 9999999)
 	var had: Variant = c.get_value("you", "skins", [])
 	for i in 4:
 		skins[i] = int(had[i]) & 62 if had is Array and had.size() == 4 and had[i] is int else 0
-	worn = Skins.clean(c.get_value("you", "worn", []))
+	worn = Skins.clean(c.get_value("you", "worn", [])).slice(0, 4)
+	for k in have:
+		var n: int = Skins.KINDS[k].size()
+		have[k] = int(c.get_value("unlocked", k, 0)) & ((1 << n) - 2)
+		use[k] = clampi(int(c.get_value("using", k, 0)), 0, n - 1)
+		if not Skins.has(k, use[k]):
+			use[k] = 0
+	times = _numbers(c.get_value("trials", "times", {}))
+	medals = _numbers(c.get_value("trials", "medals", {}))
 	for i in 4:
 		if not Skins.owned(i, worn[i]):
 			worn[i] = 0
@@ -44,6 +58,14 @@ static func load_all() -> void:
 		player_name = surprise()
 		save()
 
+static func _numbers(d: Variant) -> Dictionary:
+	var out := {}
+	if d is Dictionary:
+		for k in d:
+			if k is String and (d[k] is float or d[k] is int):
+				out[k] = d[k]
+	return out
+
 static func save() -> void:
 	if not saving:
 		return
@@ -52,8 +74,14 @@ static func save() -> void:
 	c.set_value("you", "xp", xp)
 	c.set_value("you", "skins", skins)
 	c.set_value("you", "worn", worn)
-	for k in ["ring", "smooth_turn", "comfort", "mouse", "full", "dome", "voice", "last_host", "map"]:
-		c.set_value("game", k, {"ring": ring, "smooth_turn": smooth_turn, "comfort": comfort, "mouse": mouse, "full": full, "dome": dome, "voice": voice, "last_host": last_host, "map": map}[k])
+	for k in have:
+		c.set_value("unlocked", k, have[k])
+		c.set_value("using", k, use[k])
+	c.set_value("trials", "times", times)
+	c.set_value("trials", "medals", medals)
+	c.set_value("game", "place", map)
+	for k in ["ring", "smooth_turn", "comfort", "mouse", "full", "dome", "voice", "last_host"]:
+		c.set_value("game", k, {"ring": ring, "smooth_turn": smooth_turn, "comfort": comfort, "mouse": mouse, "full": full, "dome": dome, "voice": voice, "last_host": last_host}[k])
 	c.save(FILE)
 
 ## Off, open microphone, or (with a keyboard) hold V.

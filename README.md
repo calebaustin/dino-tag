@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/logo.png" width="420" alt="Dino Tag"></p>
 
-Hide-and-seek tag with dinosaurs, on three maps: a jungle, a volcano and a frozen valley. Meta Quest headsets and Windows PCs play together on the same wifi. Up to 6 players, plus a computer seeker if you want one. CPU dinos can fill the empty places.
+Hide-and-seek tag and races with dinosaurs, on four maps: a jungle, a volcano, a frozen valley and a giant bedroom. Meta Quest headsets and Windows PCs play together on the same wifi. Up to 6 players, plus a computer seeker if you want one. CPU dinos can fill the empty places.
 
 ![The home screen](docs/home.jpg)
 
@@ -27,12 +27,27 @@ Windows may say the app is from an unknown publisher: choose **More info**, then
 
 ## Maps
 ![Jungle Dome, Volcano Badlands and Frozen Valley](docs/maps.jpg)
-All three are the same size, with the same amount of cover. The hill, the paths and the hiding places are in different spots on each.
+All are the same size, with about the same amount of cover. The hill, the paths and the hiding places are in different spots on each.
 
-## Levels and skins
-- Every round earns XP. Hiding longer, never being found, catching dinos and winning as the first seeker all earn more.
-- **Each level unlocks one skin, and you choose which.** Every dino has five: camo, stars, lightning, poop and dino tracks.
-- Choose what each dino wears under **Skins** on the home screen, in the lobby or after a round. Everyone you play with sees it.
+**Giant Bedroom** is the climbing one: you're toy-sized, at night, with rulers for ramps, beds and book towers to run across, and cushions that bounce you.
+
+![Giant Bedroom](docs/bedroom.jpg)
+
+## Races
+The host changes the game from **Hide and seek** in the lobby. On your own, it's under **Play solo**. CPU dinos fill the empty places.
+- **Same dino race:** one lap, everyone is the same dino, with that dino's own gates. Raptors run through them, triceratops smash walls, T-Rexes leap through high rings and pteranodons fly.
+- **Wild race:** 3 laps through tall hoops as any dino, and you can change on the way. The slower dinos get a speed boost, so any of them can win.
+- Once someone finishes, the others have 45 seconds.
+
+![A wild race](docs/race.jpg)
+
+## Time trials
+Race the clock alone: a course for every dino on every map, with bronze, silver and gold times. Your best run comes back as a ghost to beat.
+
+## Levels and the locker
+- Everything earns XP: hiding longer, never being found, catching dinos, finishing races and beating other racers, and new medals in time trials.
+- **There are 50 levels, and each one unlocks something you choose:** skins for each dino, hats and other things to wear, funny roars, menu themes and badges.
+- What you wear shows in the lobby, in races, on the winner screen and when you're a seeker. It's hidden while you hide, so it never gives you away.
 - Skins are a darker shade of your dino's own colour, so green still means hiding and red still means seeking.
 - Levels are saved on each headset or PC.
 
@@ -46,6 +61,9 @@ All three are the same size, with the same amount of cover. The hill, the paths 
 - **Listen.** A ring around your view shows where nearby dinos are making noise. Running is loud. Move slowly and you're nearly silent. Changing dino sets off a roar or screech, so do it before a seeker is near.
 
 ![A red seeker behind a green hider](docs/dinos.jpg)
+
+## Online (a trial)
+Play with friends in other homes: one person hosts online, and the others enter the five-letter code. There are no public games and no strangers. It isn't switched on yet; when it is, it will work in this version without an update. The same wifi is always steadier.
 
 ## Can't find the game?
 - Press **Refresh** on the join screen, and check that everyone has the same version (it's on the home screen).
@@ -89,5 +107,7 @@ A seeker's lunge or charge tags whoever it hits.
 | Roar | X | R |
 | Talk to your team | Just speak | Hold V |
 | Menu | Menu button | Esc |
+
+[Privacy](PRIVACY.md)
 
 Made with [Godot](https://godotengine.org) 4.7 and Blender. The headset plugin in `addons` has its own licences, included in that folder.

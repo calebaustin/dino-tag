@@ -1,8 +1,16 @@
 class_name Skins
 extends RefCounted
-## Dino skins, and the experience that unlocks them. Each level is worth one skin; there are five for each dino.
+## Experience, levels, and everything they unlock: skins, things to wear, roars, menu themes and badges. Each level is worth one of your choice.
 const NAMES := ["PLAIN", "CAMO", "STARS", "LIGHTNING", "POOP", "DINO TRACKS"]
 const FILES := ["", "camo", "stars", "lightning", "poop", "tracks"]
+const WEAR := ["NOTHING", "PARTY HAT", "CROWN", "GOGGLES", "SCARF", "TOP HAT", "BOW TIE", "HEADPHONES", "PROPELLER CAP"]
+const CALLS := ["OWN VOICE", "DEEP", "SQUEAKY", "ROBOT", "KAZOO", "ELEPHANT", "CHICKEN", "OPERA", "LASER"]
+const CALL_FILES := ["", "deep", "squeaky", "robot", "kazoo", "elephant", "chicken", "opera", "laser"]
+const THEMES := ["JUNGLE", "GOLD", "DINO HIDE", "LAVA", "ICE", "FOSSIL", "NEON", "COMIC BOOK", "CAVE ART"]
+const BADGES := ["NO BADGE", "HATCHLING", "CLAW", "FOSSIL", "VOLCANO", "GOLDEN REX"]
+const BADGE_FILES := ["", "egg", "claw", "fossil", "volcano", "rex"]
+const KINDS := {"wear": WEAR, "call": CALLS, "theme": THEMES, "badge": BADGES}
+const TOP := 50
 const TILE := [1.9, 2.4, 1.9, 3.4]       # metres of dino that one repeat of the pattern covers
 const TILE_FP := [0.5, 0.55, 0.5, 0.6]   # the same for your own claws, seen up close
 const SHADE := 0.46                      # how dark the pattern is; 1 would hide it
@@ -15,34 +23,57 @@ const HIDE_SECS := 3.0                   # one XP for every so many seconds hidd
 static func need(level: int) -> int:
 	return 100 + 20 * mini(level - 1, 20)
 
+const RACED := 20
+const RACE_BEAT := 6
+
 static func level(xp: int) -> int:
-	var l := 1
-	while xp >= need(l):
-		xp -= need(l)
-		l += 1
-	return l
+	return _climb(xp)[0]
 
 ## [XP into this level, XP this level takes]
 static func progress(xp: int) -> Array:
+	return _climb(xp).slice(1)
+
+static func _climb(xp: int) -> Array:
 	var l := 1
-	while xp >= need(l):
+	while l < TOP and xp >= need(l):
 		xp -= need(l)
 		l += 1
-	return [xp, need(l)]
+	return [l, mini(xp, need(l)), need(l)]
 
 static func owned(sp: int, k: int) -> bool:
 	return k == 0 or (Prefs.skins[sp] >> k) & 1 == 1
+
+## Is this hat, roar, theme or badge yours?
+static func has(kind: String, k: int) -> bool:
+	return k == 0 or (int(Prefs.have[kind]) >> k) & 1 == 1
 
 static func count() -> int:
 	var n := 0
 	for sp in 4:
 		for k in range(1, NAMES.size()):
 			n += int(owned(sp, k))
+	for kind in KINDS:
+		for k in range(1, KINDS[kind].size()):
+			n += int(has(kind, k))
 	return n
 
-## Skins you may unlock right now.
+static func total() -> int:
+	var n := 4 * (NAMES.size() - 1)
+	for kind in KINDS:
+		n += KINDS[kind].size() - 1
+	return n
+
+## How many things you may unlock right now.
 static func ready() -> int:
-	return clampi(level(Prefs.xp) - 1 - count(), 0, 4 * (NAMES.size() - 1) - count())
+	return clampi(level(Prefs.xp) - 1 - count(), 0, total() - count())
+
+static func take(kind: String, k: int) -> bool:
+	if has(kind, k) or ready() < 1:
+		return false
+	Prefs.have[kind] = int(Prefs.have[kind]) | 1 << k
+	Prefs.use[kind] = k
+	Prefs.save()
+	return true
 
 static func unlock(sp: int, k: int) -> bool:
 	if owned(sp, k) or ready() < 1:
@@ -59,13 +90,22 @@ static func earned(st: Dictionary, won: bool, rivals: int) -> int:
 		x += mini(10 * rivals, 50) if st.first else SURVIVE
 	return x
 
-## Four skin numbers from another player, made safe.
+## XP for a race: something for trying, more for finishing, and more again for each dino you beat.
+static func raced(place: int, of: int, part: float) -> int:
+	return RACED + RACE_BEAT * (of - place) if part >= 1.0 else int(RACED * part * 0.6)
+
+## How you look to others: a skin for each dino, then what you wear, your roar and your badge.
+static func look() -> Array:
+	return Prefs.worn + [Prefs.use.wear, Prefs.use.call, Prefs.use.badge]
+
+## The same from another player, made safe.
 static func clean(a: Variant) -> Array:
-	var out := [0, 0, 0, 0]
+	var out := [0, 0, 0, 0, 0, 0, 0]
+	var most := [5, 5, 5, 5, WEAR.size() - 1, CALLS.size() - 1, BADGES.size() - 1]
 	if a is Array:
-		for i in mini(4, a.size()):
+		for i in mini(7, a.size()):
 			if a[i] is int:
-				out[i] = clampi(a[i], 0, NAMES.size() - 1)
+				out[i] = clampi(a[i], 0, most[i])
 	return out
 
 static func put(m: ShaderMaterial, k: int, tile: float) -> void:

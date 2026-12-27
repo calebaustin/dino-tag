@@ -7,9 +7,9 @@ var streams := {}
 var next := 0
 
 func _ready() -> void:
-	for f in ["roar", "roar_raptor", "roar_ptera", "roar_rex", "tag", "shift", "beep", "go", "win", "lose", "whoosh", "stomp", "flap", "step", "rustle", "heart", "click"]:
+	for f in ["tag", "shift", "beep", "go", "win", "lose", "whoosh", "stomp", "flap", "step", "rustle", "heart", "click", "sprint", "charge", "lunge", "crash", "ring", "medal", "bounce", "smash"] + _dino_files():
 		streams[f] = load("res://sounds/%s.wav" % f)
-	for i in 18:
+	for i in 22:
 		var p := AudioStreamPlayer3D.new()
 		p.unit_size = 7.0
 		p.max_distance = 45.0
@@ -22,9 +22,38 @@ func _ready() -> void:
 	amb.volume_db = -9
 	add_child(amb)
 
+const WHO := ["raptor", "trike", "ptera", "rex"]
+const FIT := [1.18, 0.92, 1.4, 0.72]      # shifts an unlocked roar to suit each dino's size
+
+static func _dino_files() -> Array:
+	var out := []
+	for w in WHO:
+		for k in ["roar1", "roar2", "roar3", "growl", "move", "breath", "step1", "step2"]:
+			out.append(w + "_" + k)
+	for k in Skins.CALL_FILES:
+		if k != "":
+			out.append("call_" + k)
+	return out
+
+## A dino's roar, never the same twice in a row; or the roar its player has unlocked.
+var last_roar := {}
+func roar(id: int, sp: int, call_: int, pos: Vector3, db := 0.0) -> void:
+	if call_ > 0:
+		voice(id, "call_" + Skins.CALL_FILES[call_], pos, FIT[sp], db)
+		return
+	var n: int = [1, 2, 3].filter(func(i): return i != last_roar.get(sp, 0)).pick_random()
+	last_roar[sp] = n
+	voice(id, "%s_roar%d" % [WHO[sp], n], pos, 1.0, db)
+
+func own(kind: String, id: int, sp: int, pos: Vector3, db := 0.0) -> void:
+	voice(id, "%s_%s" % [WHO[sp], kind], pos, 1.0, db)
+
+func step(sp: int, pos: Vector3, db := 0.0) -> void:
+	at("%s_step%d" % [WHO[sp], randi_range(1, 2)], pos, randf_range(0.94, 1.06), db)
+
 ## The background sound of a map.
 func place(kind: int) -> void:
-	amb.stream = load("res://sounds/%s.wav" % ["jungle", "volcano", "frost"][kind])
+	amb.stream = load("res://sounds/%s.wav" % ["jungle", "volcano", "frost", "bedroom"][kind])
 	amb.play()
 
 func at(sound: String, pos: Vector3, pitch := 1.0, db := 0.0) -> void:

@@ -38,6 +38,8 @@ func offered() -> bool:
 
 ## Quietly look for a newer version. No internet is normal for local play, so failing says nothing.
 func check(now: String, force := false) -> void:
+	if OS.has_feature("store"):      # the Meta store does its own updates
+		return
 	if not force and (not (OS.has_feature("android") or OS.has_feature("windows")) or OS.has_feature("editor")):
 		return
 	if state != IDLE or offered() or Time.get_ticks_msec() - asked < 120000 and not force:

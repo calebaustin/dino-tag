@@ -41,7 +41,7 @@ def skin(F,lo,vox):
     g=vdb.FloatGrid(.3); g.copyFromArray(F.astype('f')); p,q=g.convertToQuads(isovalue=0.); return p*vox+lo,q[:,::-1]
 def cone(a,b,r,bn,kind,n=6,bend=None):
     a,b=V(*a),V(*b); d=b-a; u=np.cross(d,V(.3,.5,.81)); u/=np.linalg.norm(u); w=np.cross(d,u); w/=np.linalg.norm(w); bend=V(0,0,0) if bend is None else V(*bend); v=[];f=[]
-    R=[(0,1),(.35,.8),(.7,.45)]
+    n={'horn':14,'beak':14,'claw':8,'tooth':6}.get(kind,n); R=[(0,1),(.18,.93),(.38,.8),(.58,.62),(.76,.42),(.9,.21),(.97,.09)] if kind in('horn','beak') else [(0,1),(.35,.82),(.7,.46),(.92,.15)]
     for t,s in R:
         c=a+d*t+bend*4*t*(1-t)
         for i in range(n): q=2*math.pi*i/n; v.append(c+(u*math.cos(q)+w*math.sin(q))*r*s)
@@ -78,7 +78,7 @@ def head(o,h,Q):
     P('head',H(0,.04,.1),H(0,.075*dp,-.1),.115*h*dp,.12*h*dp,.06*h,w)
     P('head',H(0,.06*dp,-.1),H(0,.04*dp,-L*.62),.105*h*dp,.085*h*dp,.06*h,w*.92); P('head',H(0,.04*dp,-L*.6),H(0,.028*dp,-L),.082*h*dp,.058*h*dp,.05*h,w*.95)
     P2('head',H(.072*w,.03,.06)-0,H(.078*w,.0,-.09),.07*h*dp,.055*h*dp,.05*h)
-    P2('head',H(.075*w,.158*dp,.0),H(.08*w,.128*dp,-.2),.03*h,.02*h,.025*h)          # brow
+    P2('head',H(.075*w,.146*dp,-.02),H(.08*w,.128*dp,-.2),.028*h,.02*h,.05*h)          # brow
     P2('head',H(.05*w,.12*dp,-.2),H(.03*w,.09*dp,-L*.9),.018*h,.012*h,.03*h)          # nasal ridge
     P2('head',H(.066*w,-.012,-.1),H(.036*w,-.018,-L*.97),.03*h,.026*h,.03*h)          # upper lip
     P2('head',H(.034*w,.075*dp,-L*.96),H(.03*w,.07*dp,-L),.02*h,.018*h,.02*h); cut2(H(.05*w,.078*dp,-L*1.0),H(.052*w,.076*dp,-L*.97),.0085*h,.007*h,.008*h)
@@ -111,7 +111,7 @@ def biped(k,Q):
     bone('body',None,K(0,1.05,.05)); bone('neck','body',K(0,1.2,-.48))
     P('body',K(0,1.13,-.42),K(0,1.1,-.12),.2*k*B,.275*k*B,.1,.82); P('body',K(0,1.1,-.12),K(0,1.12,.2),.275*k*B,.23*k*B,.12,.8)
     P('body',K(0,1.02,-.4),K(0,.98,-.02),.15*k*B,.17*k*B,.12,.9)                      # chest and belly
-    P('body',K(0,1.3+.03*B,-.42),K(0,1.33+.03*B,.15),.06*k*B,.055*k*B,.12*k,.6)      # spine
+    P('body',K(0,1.3+.03*B,-.42),K(0,1.32+.03*B,.02),.06*k*B,.055*k*B,.16*k,.6); P('body',K(0,1.32+.03*B,.02),K(0,1.22+.03*B,.4),.055*k*B,.03*k*B,.2*k,.6)      # spine
     P2('body',K(.13*B,1.12,.02),K(.12*B,1.1,.22),.13*k*B,.12*k*B,.12*k)              # hips
     P2('body',K(.13*B,1.12,-.4),K(.12*B,1.02,-.48),.1*k*B,.075*k*B,.1*k)             # shoulders
     h0=K(0,Q['hy'],Q['hz']); n1=K(0,1.17,-.4); n2=(n1+h0)/2+K(0,-.02,-.05)
@@ -121,8 +121,8 @@ def biped(k,Q):
     T=Q['tail']; N=9; pts=[K(0,1.13+.03*math.sin(t*3.)-.02*t+.1*t*t,.22+T*t) for t in np.linspace(0,1,N)]; tail(pts,[.2*k*B*(1-t)**1.05*(1-.12*t)+.012*k for t in np.linspace(0,1,N)])
     for s,n in ((-1,'L'),(1,'R')):
         w=Q['stance']; hp=K(w*s,1.02,.06); kn=K((w+.015)*s,.60,-.13); an=K(w*s,.27,.14); bone('hip'+n,'body',hp); bone('knee'+n,'hip'+n,kn); bone('foot'+n,'knee'+n,an); g=Q['leg']
-        P('hip'+n,hp+K(0,.03,.02),kn+K(0,.1,.03),.165*k*g,.105*k*g,.09*k,.68); P('hip'+n,hp+K(0,-.12,.09),kn+K(0,.05,.05),.1*k*g,.07*k*g,.08*k,.8); P('hip'+n,kn+K(0,.1,.02),kn,.09*k*g,.07*k*g,.05*k,.9)
-        P('knee'+n,kn,kn+(an-kn)*.45+K(0,0,.03),.074*k*g,.07*k*g,.045*k); P('knee'+n,kn+(an-kn)*.4,an,.062*k*g,.04*k*g,.05*k); P('foot'+n,an+K(0,.015,.015),an,.044*k*g,.045*k*g,.03*k)
+        P('hip'+n,hp+K(0,.03,.02),kn+K(0,.1,.03),.165*k*g,.105*k*g,.13*k,.68); P('hip'+n,hp+K(0,-.12,.09),kn+K(0,.05,.05),.1*k*g,.07*k*g,.12*k,.8); P('hip'+n,kn+K(0,.1,.02),kn,.09*k*g,.07*k*g,.1*k,.9)
+        P('knee'+n,kn,kn+(an-kn)*.45+K(0,0,.02),.074*k*g,.066*k*g,.09*k); P('knee'+n,kn+(an-kn)*.4,an,.062*k*g,.043*k*g,.08*k); P('foot'+n,an+K(0,.015,.015),an,.044*k*g,.045*k*g,.06*k)
         foot(s,an,k,g*Q['toe'],Q['claw'])
         a=Q['arm']; sh=K(.155*B*s,1.03,-.47); el=sh+K(.05*s,-.17,.06)*a; wr=el+K(-.03*s,-.03,-.22)*a; bone('arm'+n,'body',sh); bone('fore'+n,'arm'+n,el); bone('hand'+n,'fore'+n,wr)
         P('arm'+n,sh,el,.066*k*Q['armr'],.045*k*Q['armr'],.05*k); P('fore'+n,el,wr,.045*k*Q['armr'],.028*k*Q['armr'],.02*k); hand(s,wr,el,k*Q['hand'],'hand'+n,fingers=Q['fing'])
@@ -131,9 +131,9 @@ def biped(k,Q):
 
 C={}
 if NAME=='raptor':
-    biped(1.02,dict(bulk=.86,hy=1.6,hz=-.83,neck=1.0,head=1.06,tail=1.55,stance=.155,leg=1.06,toe=1.0,claw=.1,arm=1.2,armr=.78,hand=1.05,fing=(-.4,0,.4),ridge=True,w=.92,deep=.9,snout=.52,gape=.42,teeth=9,fang=.72)); C=dict(main='#44702f',dark='#17372d',belly='#bfae82',accent='#74893c'); TRI=11000; VOX=.0125
+    biped(1.02,dict(bulk=.86,hy=1.6,hz=-.83,neck=1.0,head=1.06,tail=1.55,stance=.155,leg=1.06,toe=1.0,claw=.1,arm=1.2,armr=.78,hand=1.05,fing=(-.4,0,.4),ridge=True,w=.92,deep=.9,snout=.52,gape=.42,teeth=9,fang=.72)); C=dict(main='#44702f',dark='#17372d',belly='#bfae82',accent='#74893c'); TRI=15000; VOX=.0095
 if NAME=='rex':
-    biped(1.72,dict(bulk=1.06,hy=1.5,hz=-.8,neck=1.28,head=1.42,tail=1.5,stance=.2,leg=1.12,toe=1.15,claw=.085,arm=.62,armr=.6,hand=.62,fing=(-.25,.25),ridge=False,w=1.12,deep=1.1,snout=.55,gape=.46,teeth=9,fang=1.05)); C=dict(main='#5d3d86',dark='#22153f',belly='#b89cae',accent='#8a55a8'); TRI=13000; VOX=.019
+    biped(1.72,dict(bulk=1.06,hy=1.5,hz=-.8,neck=1.28,head=1.42,tail=1.5,stance=.2,leg=1.12,toe=1.15,claw=.085,arm=.62,armr=.6,hand=.62,fing=(-.25,.25),ridge=False,w=1.12,deep=1.1,snout=.55,gape=.46,teeth=9,fang=1.05)); C=dict(main='#5d3d86',dark='#22153f',belly='#b89cae',accent='#8a55a8'); TRI=17000; VOX=.0145
 if NAME=='trike':
     bone('body',None,(0,1.,.1)); bone('neck','body',(0,1.1,-.62))
     P('body',(0,1.02,-.5),(0,1.1,0),.36,.5,.15,.88); P('body',(0,1.1,0),(0,1.08,.5),.5,.46,.15,.88); P('body',(0,1.08,.5),(0,1.02,.85),.44,.26,.15,.85); P('body',(0,.86,-.3),(0,.84,.45),.33,.33,.15,1.05); P('body',(0,1.5,-.35),(0,1.5,.55),.09,.08,.15,.7)
@@ -143,9 +143,9 @@ if NAME=='trike':
     P('head',H(0,.06,.02),H(0,.07,-.25),.23,.205,.1,.92); P('head',H(0,.05,-.25),H(0,-.02,-.52),.2,.125,.08,.8); P('head',H(0,-.0,-.5),H(0,-.07,-.7),.115,.06,.05,.62)
     P2('head',H(.13,-.02,-.05),H(.12,-.06,-.28),.1,.07,.07); P2('head',H(.135,.2,-.16),H(.14,.17,-.3),.055,.04,.05); P('head',H(0,.13,-.42),H(0,.15,-.5),.06,.05,.05)
     # frill: a fan of overlapping plates
-    for i in range(37):
-        q=math.radians(-30+240*i/36); r=.68+.035*math.cos(12*q+.6); e=V(math.cos(q),math.sin(q),0); a=H(*(e*.14+V(0,.1,.02))); b=H(*(e*r+V(0,.12,.36))); P('head',a,b,.07,.034,.07)
-        if i%3==0: d=(b-a)/np.linalg.norm(b-a); cone(b+d*.005,b+d*.13,.05,'head','horn',7)
+    for i in range(73):
+        q=math.radians(-30+240*i/72); r=.68+.022*math.cos(12*q+.6); e=V(math.cos(q),math.sin(q),0); a=H(*(e*.14+V(0,.1,.02))); b=H(*(e*r+V(0,.12,.36))); P('head',a,b,.07,.036,.06)
+        if i%6==0: d=(b-a)/np.linalg.norm(b-a); cone(b+d*.005,b+d*.13,.05,'head','horn',7)
     for s in (-1,1):
         cone(H(.13*s,.2,-.2),H(.25*s,.62,-.86),.068,'head','horn',10,(0,-.09,.04)); eye(H(.178*s,.085,-.28),(s,.05,-.35),.042,'head')
     cut2(H(.215,.085,-.285),H(.21,.085,-.28),.043,.043,.02); P2('head',H(.175,.045,-.24),H(.165,.045,-.33),.018,.016,.02)
@@ -159,13 +159,13 @@ if NAME=='trike':
             P(T,hp,kn,.2 if nm=='b' else .165,.125,.1,.8); P(U,kn,an,.125,.115,.06); P(U,an,V(an[0],.07,z-.02),.125,.135,.05)
             for i in (-1,0,1): d=V(math.sin(i*.6),0,-math.cos(i*.6)); q=V(an[0],.055,z-.02)+d*.12; P(U,q-d*.05,q,.06,.052,.03); cone(q+d*.02+V(0,.0,0),q+d*.085+V(0,-.03,0),.046,U,'claw',7)
     spines([(.10*(-1)**i,1.57-.02*abs(i-3),-.35+i*.15) for i in range(7)],.045,'body',.08)
-    HARN=(-.2,.3,.1); BADGE=1.08; C=dict(main='#8a5526',dark='#4a2a14',belly='#c79f66',accent='#b5772f'); TRI=13000; VOX=.018
+    HARN=(-.2,.3,.1); BADGE=1.08; C=dict(main='#8a5526',dark='#4a2a14',belly='#c79f66',accent='#b5772f'); TRI=17000; VOX=.0135
 if NAME=='ptera':
     bone('body',None,(0,.98,0)); bone('neck','body',(0,1.1,-.34)); P('body',(0,1.03,-.27),(0,.97,.02),.15,.165,.08,.95); P('body',(0,.97,.02),(0,.9,.36),.16,.08,.1,.9); P('body',(0,.95,-.22),(0,.92,-.02),.12,.11,.08,1.)
     P2('body',(.1,1.08,-.27),(.12,1.05,-.2),.09,.07,.07); P('neck',(0,1.08,-.32),(0,1.24,-.5),.095,.07,.07); P('neck',(0,1.24,-.5),(0,1.4,-.57),.07,.066,.05)
-    o=V(0,1.43,-.6); H=lambda x,y,z:o+V(x,y,z); bone('head','neck',o); P('head',H(0,.02,.05),H(0,.03,-.1),.075,.082,.05,.85); P('head',H(0,.03,-.1),H(0,.0,-.36),.066,.034,.05,.7); P('head',H(0,.0,-.36),H(0,-.03,-.82),.033,.009,.03,.7); P('head',H(0,.09,.0),H(0,.31,.5),.05,.016,.05,.42); P2('head',H(.045,.085,-.05),H(.04,.07,-.16),.017,.012,.02)
+    o=V(0,1.43,-.6); H=lambda x,y,z:o+V(x,y,z); bone('head','neck',o); P('head',H(0,.02,.05),H(0,.03,-.1),.075,.082,.05,.85); P('head',H(0,.03,-.1),H(0,.0,-.36),.066,.034,.05,.7); P('head',H(0,.0,-.36),H(0,-.03,-.82),.034,.014,.04,.7); P('head',H(0,.09,.0),H(0,.31,.5),.05,.016,.05,.42); P2('head',H(.045,.085,-.05),H(.04,.07,-.16),.017,.012,.02)
     for s in (-1,1): eye(H(.058*s,.052,-.105),(s,.1,-.3),.027,'head')
-    cut2(H(.083,.052,-.11),H(.08,.052,-.105),.026,.026,.012); j=H(0,-.03,-.03); bone('jaw','head',j); P('jaw',j+V(0,-.01,.02),j+V(0,-.1,-.3),.045,.026,.02,.95); P('jaw',j+V(0,-.1,-.3),j+V(0,-.2,-.7),.026,.007,.02,.8); P('throat',H(0,-.05,.05),H(0,-.05,.0),.05,.04,.04)
+    cut2(H(.083,.052,-.11),H(.08,.052,-.105),.026,.026,.012); j=H(0,-.03,-.03); bone('jaw','head',j); P('jaw',j+V(0,-.01,.02),j+V(0,-.1,-.3),.045,.026,.02,.95); P('jaw',j+V(0,-.1,-.3),j+V(0,-.2,-.7),.026,.013,.03,.8); P('throat',H(0,-.05,.05),H(0,-.05,.0),.05,.04,.04)
     tail([(0,.9-.02*t,.32+.36*t) for t in np.linspace(0,1,5)],[.065*(1-t)+.01 for t in np.linspace(0,1,5)])
     for s,n in ((-1,'L'),(1,'R')):
         hp=V(.085*s,.84,.16); kn=V(.12*s,.5,-.02); an=V(.12*s,.2,.12); bone('hip'+n,'body',hp); bone('knee'+n,'hip'+n,kn); bone('foot'+n,'knee'+n,an); P('hip'+n,hp,kn,.07,.038,.06); P('knee'+n,kn,an,.036,.022,.02); foot(s,an,.72,.62,.09)
@@ -181,7 +181,7 @@ if NAME=='ptera':
         for i in range(U):
             for q in range(W): a=i*(W+1)+q; f+=[(a,a+1,a+W+2),(a,a+W+2,a+W+1)]
         HARD.append((np.array(v),f,'wing'+n,'web',np.array(e)))
-    HARN=(-.15,.0,.05); BADGE=1.0; C=dict(main='#a8622e',dark='#5a2516',belly='#d6b98a',accent='#d08a3c'); TRI=6500; VOX=.0105
+    HARN=(-.15,.0,.05); BADGE=1.0; C=dict(main='#a8622e',dark='#5a2516',belly='#d6b98a',accent='#d08a3c'); TRI=9000; VOX=.0075
 
 def fp_claw(kind):
     """the forearm you see in the headset. Right hand; wrist at 0, pointing -Z"""
@@ -193,8 +193,18 @@ def fp_claw(kind):
         w=1.25 if kind=='rex' else 1.; P('handR',(0,-.01,.34),(0,0,.12),.062*w,.05*w,.04); P('handR',(0,0,.14),(0,0,.0),.047*w,.031*w,.03); P('handR',(.012,.012,.3),(.0,.012,.1),.04*w,.03*w,.04); hand(1,(0,0,0),(0,0,.3),1.25*w,'handR',.085,(-.28,.28) if kind=='rex' else (-.42,0,.42))
 
 # ------------------------------------------------ clay -> game mesh
+def big_(): return {'raptor':1.,'rex':1.75,'trike':1.6,'ptera':.85}[NAME]
+def soft(F):
+    for a in range(3): F=(np.roll(F,1,a)+2*F+np.roll(F,-1,a))*.25
+    return F
+def slope(F,lo,vox,X):   # the true direction the clay faces, so shading stays smooth however few triangles there are
+    G=np.gradient(soft(soft(soft(F)))); q=(X-lo)/vox; i=np.clip(np.floor(q).astype(int),0,np.array(F.shape)-2); t=q-i; o=np.zeros_like(X)
+    for c in range(3):
+        for k in range(8):
+            d=np.array([k&1,k>>1&1,k>>2&1]); j=i+d; o[:,c]+=np.prod(np.where(d,t,1-t),1)*G[c][j[:,0],j[:,1],j[:,2]]
+    return o/np.maximum(np.linalg.norm(o,axis=1,keepdims=True),1e-9)
 def build(vox,tris,harness=True):
-    F,lo,n=field(vox); parts=[]; p,q=skin(F,lo,vox); parts.append([p,[tuple(x) for x in q],'skin'])
+    F,lo,n=field(vox); F=soft(F); parts=[]; p,q=skin(F,lo,vox); parts.append([p,[tuple(x) for x in q],'skin'])
     if harness and HARN:
         z0,sl,hw=HARN; ax=[lo[c]+vox*np.arange(n[c]) for c in range(3)]; Y=ax[1][None,:,None]; Z=ax[2][None,None,:]; X=ax[0][:,None,None]; F2=np.full(n,.3,'f')
         for b,a,c,ra,rb,k,xs in PR:          # wrap the trunk only, not the arms or legs
@@ -204,7 +214,7 @@ def build(vox,tris,harness=True):
     obs=[]
     for v,f,kd in parts:
         me=bpy.data.meshes.new(kd); me.from_pydata([(a[0],-a[2],a[1]) for a in v],[],f); me.update(); o=bpy.data.objects.new(kd,me); COL.objects.link(o); bpy.context.view_layer.objects.active=o; o.select_set(True)
-        m=o.modifiers.new('s','SMOOTH'); m.factor=.5; m.iterations=3; t=sum(len(x)-2 for x in f); m=o.modifiers.new('d','DECIMATE'); m.ratio=min(1,(tris if kd=='skin' else tris*.07)/t); bpy.ops.object.select_all(action='DESELECT'); o.select_set(True)
+        m=o.modifiers.new('s','SMOOTH'); m.factor=.5; m.iterations=6; t=sum(len(x)-2 for x in f); m=o.modifiers.new('d','DECIMATE'); m.ratio=min(1,(tris if kd=='skin' else tris*.07)/t); bpy.ops.object.select_all(action='DESELECT'); o.select_set(True)
         for md in list(o.modifiers): bpy.ops.object.modifier_apply(modifier=md.name)
         obs.append((o,kd))
     vs=[];fs=[];kind=[];ex=[];fixed=[]; KI={'skin':0,'strap':1,'tooth':2,'claw':3,'horn':4,'eye':5,'beak':6,'web':7}
@@ -212,12 +222,12 @@ def build(vox,tris,harness=True):
         b=len(vs); vs+=[V(v.co.x,v.co.z,-v.co.y) for v in o.data.vertices]; fs+=[tuple(b+i for i in f.vertices) for f in o.data.polygons]; kind+=[KI[kd]]*len(o.data.vertices); ex+=[0.]*len(o.data.vertices); fixed+=[None if kd=='skin' else 'body']*len(o.data.vertices); bpy.data.objects.remove(o)
     for v,f,bn,kd,e in HARD:
         b=len(vs); vs+=list(v); fs+=[tuple(b+i for i in x) for x in f]; kind+=[KI[kd]]*len(v); ex+=list(e); fixed+=[bn if kd!='web' else 'web'+bn[-1]]*len(v)
-    X=np.array(vs); kind=np.array(kind); names=list(BONES); W=np.zeros((len(X),len(names)))
+    X=np.array(vs); kind=np.array(kind); global SL; SL=slope(F,lo,vox,X); names=list(BONES); W=np.zeros((len(X),len(names)))
     al={'mouth':'jaw' if 'jaw' in BONES else names[0],'throat':'head' if 'head' in BONES else names[0]}; D=np.full((len(X),len(names)),9.); dm=np.full(len(X),9.); dt=np.full(len(X),9.)
     for b,a,c,ra,rb,k,xs in PR:
         d=dist(X,a,c,ra,rb,xs); i=names.index(al.get(b,b)); D[:,i]=np.minimum(D[:,i],d)
         if b=='mouth': dm=np.minimum(dm,d)
-    sg=.028*(VOX/.0125)**.6; W=np.exp(-(D-D.min(1,keepdims=True))/sg)
+    sg=.034*(big_()/1.)**.6; W=np.exp(-(D-D.min(1,keepdims=True))/sg)
     for i,b in enumerate(fixed):
         if b is None: continue
         W[i]=0
@@ -251,8 +261,8 @@ def paint(big):
     n1=g.noise(p,3.2*s,5,.4); n2=g.noise(p,17*s,5); sep=g.add('SeparateXYZ'); g.l.new(p,sep.inputs[0]); wave=g.math('SINE',g.math('ADD',g.math('MULTIPLY',sep.outputs[1],15*s),g.math('MULTIPLY',n1,9.)))
     stripe=g.math('MULTIPLY',g.step(wave,.1,.75),g.math('SUBTRACT',1.,g.step(belly,.0,.4))); stripe=g.math('MULTIPLY',stripe,g.math('SUBTRACT',.92,g.math('MULTIPLY',face,.55)))
     c=g.mix(g.step(n1,.35,.7),lin(C['main']),lin(C['accent'])); c=g.mix(stripe,c,lin(C['dark'])); c=g.mix(g.step(belly,.1,.75),c,lin(C['belly'])); c=g.mix(g.math('MULTIPLY',limb,.45),c,lin(C['dark']))
-    c=g.mix(g.step(n2,.42,.72),c,g.mix(1.,c,(.62,.6,.55,1),'MULTIPLY'))
-    big1=g.vor(p,34*s,'DISTANCE_TO_EDGE'); small=g.vor(p,85*s,'DISTANCE_TO_EDGE'); e1=g.step(big1,.0,.12); e2=g.step(small,.0,.16); cr=g.math('MULTIPLY',g.math('ADD',g.math('MULTIPLY',e1,.32),.68),g.math('ADD',g.math('MULTIPLY',e2,.28),.72))
+    c=g.mix(g.step(n2,.42,.72),c,g.mix(1.,c,(.8,.78,.74,1),'MULTIPLY'))
+    big1=g.vor(p,46*s,'DISTANCE_TO_EDGE'); small=g.vor(p,120*s,'DISTANCE_TO_EDGE'); e1=g.step(big1,.0,.3); e2=g.step(small,.0,.34); cr=g.math('MULTIPLY',g.math('ADD',g.math('MULTIPLY',e1,.13),.87),g.math('ADD',g.math('MULTIPLY',e2,.12),.88))
     cc=g.add('CombineColor'); [g.l.new(cr,cc.inputs[i]) for i in range(3)]; c=g.mix(1.,c,cc.outputs[0],'MULTIPLY'); spk=g.step(g.vor(p,11*s),.17,.05); c=g.mix(g.math('MULTIPLY',spk,g.math('MULTIPLY',.45,g.math('SUBTRACT',1.,belly))),c,lin(C['belly']))
     c=g.mix(mouth,c,g.mix(n2,lin('#7a1f22'),lin('#c25a55')))
     c=g.mix(is_(1),c,g.mix(g.step(n2,.3,.7),lin('#15181b'),lin('#2b3036')))
@@ -261,7 +271,7 @@ def paint(big):
     vein=g.step(g.vor(p,5.,'DISTANCE_TO_EDGE'),.05,.0); wb=g.mix(g.step(ex,.0,1.),lin('#8d3f22'),lin('#c9763c')); wb=g.mix(g.math('MULTIPLY',vein,.5),wb,lin('#5a2516')); wb=g.mix(g.step(n2,.45,.7),wb,g.mix(1.,wb,(.75,.72,.7,1),'MULTIPLY')); c=g.mix(is_(7),c,wb)
     ao=g.add('AmbientOcclusion',samples=16); ao.inputs['Distance'].default_value=.28*big; k2=g.math('ADD',.32,g.math('MULTIPLY',.68,g.math('POWER',ao.outputs['AO'],1.25))); k2=g.mix(is_(5),k2,(1,1,1,1)) 
     c=g.mix(1.,c,k2,'MULTIPLY')
-    flat=g.math('ADD',is_(5),g.math('ADD',is_(2),is_(1))); hgt=g.math('ADD',g.math('MULTIPLY',e1,.006*big),g.math('ADD',g.math('MULTIPLY',e2,.0028*big),g.math('MULTIPLY',g.noise(p,34*s,3),.004*big))); fold=g.noise(p,9*s,2,1.2); hgt=g.math('ADD',hgt,g.math('MULTIPLY',fold,.022*big)); hgt=g.math('MULTIPLY',hgt,g.math('SUBTRACT',1.,g.math('MINIMUM',flat,1.)))
+    flat=g.math('ADD',g.math('ADD',is_(5),g.math('ADD',is_(4),is_(6))),g.math('ADD',is_(2),is_(1))); hgt=g.math('ADD',g.math('MULTIPLY',e1,.0024*big),g.math('ADD',g.math('MULTIPLY',e2,.001*big),g.math('MULTIPLY',g.noise(p,34*s,3),.0012*big))); fold=g.noise(p,9*s,2,1.2); hgt=g.math('ADD',hgt,g.math('MULTIPLY',fold,.007*big)); hgt=g.math('MULTIPLY',hgt,g.math('SUBTRACT',1.,g.math('MINIMUM',flat,1.)))
     bp=g.add('Bump'); bp.inputs['Strength'].default_value=.8; bp.inputs['Distance'].default_value=1.; g.l.new(hgt,bp.inputs['Height'])
     b=g.n['Principled BSDF']; g.l.new(bp.outputs[0],b.inputs['Normal']); g.l.new(c,b.inputs['Base Color']); b.inputs['Roughness'].default_value=.6
     em=g.add('Emission'); g.l.new(c,em.inputs[0]); return m,g,em,b
@@ -269,7 +279,7 @@ def smooth(x,a,b): t=np.clip((x-a)/(b-a),0,1); return t*t*(3-2*t)
 def make(tag,vox,tris,size,harness=True,big=1.):
     X,fs,kind,ex,ix,ww,names,dm=build(vox,tris,harness); me=bpy.data.meshes.new(tag); me.from_pydata([(a[0],-a[2],a[1]) for a in X],[],fs); me.validate(); me.update(); o=bpy.data.objects.new(tag,me); COL.objects.link(o); bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active=o
     bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.mesh.normals_make_consistent(inside=False); bpy.ops.object.mode_set(mode='OBJECT'); bpy.ops.object.shade_smooth()
-    nr=np.zeros(len(X)*3,'f'); me.vertices.foreach_get('normal',nr); nr=nr.reshape(-1,3); ny=nr[:,2]; nam=np.array(names); top=nam[ix[:,0]]
+    nr=np.zeros(len(X)*3,'f'); me.vertices.foreach_get('normal',nr); nr=nr.reshape(-1,3).copy(); sb=np.stack([SL[:,0],-SL[:,2],SL[:,1]],1); ok=(kind==0)&((nr*sb).sum(1)>.5); nr[ok]=sb[ok]; me.normals_split_custom_set_from_vertices([tuple(map(float,a)) for a in nr]); ny=nr[:,2]; nam=np.array(names); top=nam[ix[:,0]]
     limb=np.array([t.startswith(('knee','foot','fore','hand','fknee','bknee')) for t in top],'f'); core=np.array([t.startswith(('body','neck','tail','jaw','head')) for t in top]); belly=np.where(core,smooth(-ny,.15,.75),smooth(-ny,.6,1.)*.5); face=np.array([t in('head','jaw') for t in top],'f')
     mouth=np.zeros(len(X)); 
     if 'jaw' in names:

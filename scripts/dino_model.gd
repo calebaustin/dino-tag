@@ -8,6 +8,7 @@ var mat: ShaderMaterial
 var b := {}          # bone name -> index
 var at := {}         # bone name -> rest position in body space
 var badges: Array[MeshInstance3D] = []
+var gear: Node3D
 var phase := 0.0
 var roar := 0.0
 var headless := false
@@ -22,6 +23,7 @@ const STRIDE := [1.5, 1.25, 1.0, 2.3]
 
 func build(sp: int) -> void:
 	species = sp
+	gear = null
 	for ch in get_children():
 		remove_child(ch)
 		ch.queue_free()

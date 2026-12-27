@@ -128,6 +128,12 @@ func say(text: String, col := Color.WHITE, secs := 2.0) -> void:
 	message.modulate = col
 	msg_t = secs
 
+var is_away := false
+## The headset's own menu is in front: hide claws and stop listening to the controllers, as Meta's rules ask.
+func away(on: bool) -> void:
+	is_away = on
+	special = false
+
 func buzz(amp := 0.6, dur := 0.15) -> void:
 	for h in hands:
 		h.trigger_haptic_pulse("haptic", 0.0, amp, dur, 0.0)
@@ -149,6 +155,8 @@ func setup_desktop() -> void:
 	picker.rotation.x = 0.0
 
 func _button(b: String, i: int) -> void:
+	if is_away:
+		return
 	match b:
 		"trigger_click":
 			if menu_open:
@@ -265,7 +273,7 @@ func _process(delta: float) -> void:
 			dino.move_and_collide(off)
 	_turn(delta)
 	if not autoplay:
-		dino.wish = _wish(delta) if can_move else Vector3.ZERO
+		dino.wish = _wish(delta) if can_move and not is_away else Vector3.ZERO
 		dino.aim = look()
 		dino.yaw = atan2(cam.global_basis.z.x, cam.global_basis.z.z)
 		_hold_special(delta)
@@ -380,13 +388,13 @@ func _hands(delta: float) -> void:
 			var flap := sin(t * 11.0) * 0.4 if dino.air else 0.0
 			raw = eye + bs * (Vector3(0.36 * side, -0.27, -0.55 - out) if dino.species != Species.PTERA else Vector3(0.62 * side, -0.12 + flap, -0.42))
 		claw_pos[i] = eye + (raw - eye) * arm
-		claws[i].visible = not dino.flyer() and (vr or not menu_open)
+		claws[i].visible = not dino.flyer() and (vr or not menu_open) and not is_away
 		claws[i].global_transform = Transform3D(bs.orthonormalized().scaled_local(Vector3(side, 1, 1)), claw_pos[i])
 		if claws[i].material_override:
 			var tc := (Species.RED_SKIN if dino.seeker else Species.GREEN_SKIN).srgb_to_linear()
 			claws[i].material_override.set_shader_parameter("team", Vector3(tc.r, tc.g, tc.b))
 			claws[i].material_override.set_shader_parameter("tint", Species.TINT[dino.species] if dino.in_round else 0.0)
-		lasers[i].visible = menu_open and vr
+		lasers[i].visible = menu_open and vr and not is_away
 		if lasers[i].visible:
 			var d := -hands[i].global_basis.z
 			lasers[i].global_transform = Transform3D(hands[i].global_basis.orthonormalized(), hands[i].global_position + d * laser_len * 0.5).scaled_local(Vector3(1, 1, laser_len))

@@ -6,8 +6,8 @@ extends Node
 
 const PORT := 47771            # hosts listen here
 const EAR := 47772             # searchers listen here, so a host can call out to them
-const PROTO := 5               # raise this when versions can no longer play together
-const OLDER := [2, 3, 4]
+const PROTO := 6               # raise this when versions can no longer play together
+const OLDER := [2, 3, 4, 5]
 const PACE := 700.0            # addresses asked per second; a big burst gets dropped by wifi
 var udp: PacketPeerUDP
 var hosting := false
@@ -171,7 +171,7 @@ func _got(msg: String, ip: String, port: int) -> void:
 		if msg == "DINOTAG?%d" % PROTO:
 			who[0] = now
 			_send(_reply(), ip, port)
-		elif msg == "DINOTAG?4":          # version 1.7 understands this, and tells them to update
+		elif msg == "DINOTAG?4" or msg == "DINOTAG?5":      # versions 1.7 and 1.8 understand this, and tell them to update
 			_send(_reply(), ip, port)
 			if now - who[0] > 10000:
 				odd_version = now

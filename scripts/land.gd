@@ -1,23 +1,29 @@
 class_name Land
 extends Node3D
-## One map from Blender (art/world.py and art/maps.py), its collision shapes, and the grid the computer players use to find their way.
+## One map from Blender (art/world.py, art/maps.py and art/bedroom.py), its collision shapes, and the grid the computer players use to find their way.
 ## Every map has the same size and the same kinds of cover; the hill in the middle sits somewhere else on each.
 const JUNGLE := 0
 const VOLCANO := 1
 const FROST := 2
-const RANDOM := 3             # the host's choice, never an actual map
-const NAMES := ["JUNGLE DOME", "VOLCANO BADLANDS", "FROZEN VALLEY", "RANDOM"]
-const FILES := ["w", "volcano", "frost"]
+const BEDROOM := 3
+const RANDOM := 4             # the host's choice, never an actual map
+const NAMES := ["JUNGLE DOME", "VOLCANO BADLANDS", "FROZEN VALLEY", "GIANT BEDROOM", "RANDOM"]
+const FILES := ["w", "volcano", "frost", "bedroom"]
 const PARTS := ["ground.res", "stone.res", "dome0.res", "leaves0.res", "leaves1.res", "leaves2.res", "leaves3.res", "leaves4.res", "leaves5.res", "leaves6.res", "leaves7.res", "ground.png", "stone.png", "sky.png"]
 ## Light on the dinos: [towards the sun, sun colour, light from below, light from above]
 const LIGHT := [[Vector3(0.379, 0.788, 0.485), Vector3(1.15, 1.02, 0.82), Vector3(0.26, 0.29, 0.22), Vector3(0.62, 0.72, 0.78)],
 	[Vector3(-0.60, 0.56, 0.57), Vector3(1.22, 0.92, 0.66), Vector3(0.36, 0.25, 0.20), Vector3(0.68, 0.62, 0.64)],
-	[Vector3(0.58, 0.50, -0.64), Vector3(0.95, 0.88, 0.78), Vector3(0.46, 0.52, 0.60), Vector3(0.68, 0.78, 0.92)]]
+	[Vector3(0.58, 0.50, -0.64), Vector3(0.95, 0.88, 0.78), Vector3(0.46, 0.52, 0.60), Vector3(0.68, 0.78, 0.92)],
+	[Vector3(0.56, 0.44, 0.70), Vector3(1.00, 0.76, 0.50), Vector3(0.34, 0.32, 0.36), Vector3(0.56, 0.62, 0.86)]]
 static var asked := {}        # files on their way in
 var kind := JUNGLE
 var hill := Vector3.ZERO      # middle of the hill (x, z) and how far it is turned
 const R := 22.0
 const DOME_H := 13.0
+static var now: Land          # the map in use
+var decks: Array = []         # raised places: [x, z, turn, half width, half length, height]. The hill's roof is first
+var routes: Array = []        # for each, the ways up from the ground, as places to walk through
+var bounces: Array = []       # springy cushions: [x, z, size, height]
 var heights: Array
 var hides: Array[Vector2] = []
 var nav := AStarGrid2D.new()
@@ -40,6 +46,27 @@ func to_hill(p: Vector2) -> Vector2:
 func from_hill(p: Vector2) -> Vector2:
 	return p.rotated(-hill.z) + Vector2(hill.x, hill.y)
 
+## Which raised place this is standing on, or -1 for the ground.
+func deck(p: Vector3) -> int:
+	for i in decks.size():
+		var k: Array = decks[i]
+		var q := Vector2(p.x - k[0], p.z - k[1]).rotated(k[2])
+		if p.y > float(k[5]) - 1.2 and absf(q.x) < float(k[3]) + 0.1 and absf(q.y) < float(k[4]) + 0.1:
+			return i
+	return -1
+
+## Somewhere on a raised place, away from its edges.
+func on_deck(i: int, across := 0.0, along := 0.0) -> Vector2:
+	var k: Array = decks[i]
+	return Vector2(across * k[3], along * k[4]).rotated(-float(k[2])) + Vector2(k[0], k[1])
+
+func deck_height(i: int) -> float:
+	return float(decks[i][5]) if i >= 0 else 0.0
+
+## A dino landed here: is there something springy underneath?
+func springy(p: Vector3) -> bool:
+	return bounces.any(func(b): return Vector2(p.x - b[0], p.z - b[1]).length() < b[2] and p.y > b[3] - 0.35 and p.y < b[3] + 0.6)
+
 static func file(k: int, part: String) -> String:
 	return "res://assets/%s_%s" % [FILES[k], part]
 
@@ -57,7 +84,7 @@ func _res(part: String) -> Resource:
 func light_up() -> void:
 	for i in 4:
 		RenderingServer.global_shader_parameter_set(["sun_way", "sun_glow", "low_glow", "sky_glow"][i], LIGHT[kind][i])
-	RenderingServer.global_shader_parameter_set("grain", 0.22 if kind == FROST else 1.0)      # snow and ice are smooth
+	RenderingServer.global_shader_parameter_set("grain", 0.22 if kind == FROST else 0.3 if kind == BEDROOM else 1.0)      # snow, ice and toys are smooth
 
 func ground(x: float, z: float) -> float:
 	var n := heights.size() - 1
@@ -78,6 +105,7 @@ func _show(n: String, m: Material) -> MeshInstance3D:
 	return mi
 
 func _enter_tree() -> void:
+	now = self
 	light_up()
 
 func _ready() -> void:
@@ -85,6 +113,12 @@ func _ready() -> void:
 	if g.mesh.has_meta("hill"):
 		var hl: Array = g.mesh.get_meta("hill")
 		hill = Vector3(hl[0], hl[1], hl[2])
+	decks = g.mesh.get_meta("decks") if g.mesh.has_meta("decks") else [[hill.x, hill.y, hill.z, 4.6, 4.6, 3.6]]
+	for r in g.mesh.get_meta("routes") if g.mesh.has_meta("routes") else []:
+		routes.append(r.map(func(w): return w.map(func(q): return Vector2(q[0], q[1]))))
+	if routes.is_empty():
+		routes = [[1.0, -1.0].map(func(s): return [from_hill(Vector2(0, s * 11.2)), from_hill(Vector2(0, s * 3.6))])]
+	bounces = g.mesh.get_meta("bounce") if g.mesh.has_meta("bounce") else []
 	heights = g.mesh.get_meta("heights")
 	for h in g.mesh.get_meta("hide"):
 		hides.append(Vector2(h[0], h[1]))
@@ -96,7 +130,7 @@ func _ready() -> void:
 		mi.extra_cull_margin = 0.3
 		plants.append(mi)
 	var frame := Geo.painted(0.0)
-	frame.set_shader_parameter("lift", [Vector3(0.055, 0.085, 0.09), Vector3(0.07, 0.05, 0.045), Vector3(0.09, 0.11, 0.14)][kind])
+	frame.set_shader_parameter("lift", [Vector3(0.055, 0.085, 0.09), Vector3(0.07, 0.05, 0.045), Vector3(0.09, 0.11, 0.14), Vector3(0.02, 0.02, 0.03)][kind])
 	_show("dome0", frame)
 	var pm := PanoramaSkyMaterial.new()
 	pm.panorama = _res("sky.png")
@@ -129,9 +163,9 @@ func _ready() -> void:
 				s.radius = c.r
 				s.height = c.h
 				_collide(s, Transform3D(Basis.IDENTITY, p))
-	if kind != FROST:
+	if kind == JUNGLE or kind == VOLCANO:
 		_water(g.mesh.get_meta("fall"), g.mesh.get_meta("pool"))
-	if kind != JUNGLE:
+	if kind == VOLCANO or kind == FROST:
 		_drift()
 
 func _collide(shape: Shape3D, xf: Transform3D) -> void:

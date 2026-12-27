@@ -7,10 +7,13 @@ func _init() -> void:
 	var only := OS.get_cmdline_user_args()      # say "dinos" or a map to redo just that
 	for n in [] if not only.is_empty() and not "dinos" in only else ["raptor", "trike", "ptera", "rex", "raptor_fp", "trike_fp", "rex_fp"]:
 		_dino(n)
-	for w in [["world", "", "w"], ["world", "volcano/", "volcano"], ["world", "frost/", "frost"]]:
+	for w in [["world", "", "w"], ["world", "volcano/", "volcano"], ["world", "frost/", "frost"], ["world", "bedroom/", "bedroom"]]:
 		if not only.is_empty() and not w[2] in only:
 			continue
 		_world(w[1], w[2])
+	if only.is_empty() or "gear" in only:
+		for n in ["party", "crown", "goggles", "scarf", "tophat", "bowtie", "phones", "cap", "propeller"]:
+			_gear(n)
 	var no := FastNoiseLite.new()
 	no.frequency = 0.045
 	no.fractal_octaves = 5
@@ -60,6 +63,20 @@ func _dino(n: String) -> void:
 	ResourceSaver.save(m, "res://assets/%s.res" % n, ResourceSaver.FLAG_COMPRESS)
 	for s in ["_col", "_nrm"]:
 		DirAccess.copy_absolute(ProjectSettings.globalize_path(IN + n + s + ".png"), ProjectSettings.globalize_path("res://assets/" + n + s + ".png"))
+## Things to wear.
+func _gear(n: String) -> void:
+	var j := _json("gear_" + n)
+	var f := FileAccess.open(IN + "gear_" + n + ".bin", FileAccess.READ)
+	var v := int(j.v)
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = f.get_buffer(v * 12).to_vector3_array()
+	a[Mesh.ARRAY_NORMAL] = f.get_buffer(v * 12).to_vector3_array()
+	a[Mesh.ARRAY_COLOR] = f.get_buffer(v * 16).to_color_array()
+	a[Mesh.ARRAY_INDEX] = f.get_buffer(int(j.t) * 12).to_int32_array()
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	ResourceSaver.save(m, "res://assets/gear_%s.res" % n, ResourceSaver.FLAG_COMPRESS)
 func _world(dir: String, tag: String) -> void:
 	var j := _json(dir + "world")
 	for n in j.meta:
@@ -82,7 +99,7 @@ func _world(dir: String, tag: String) -> void:
 		var m := ArrayMesh.new()
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 		if n == "ground":
-			for k in ["coll", "heights", "hide", "fall", "pool", "hill"]:
+			for k in ["coll", "heights", "hide", "fall", "pool", "hill", "decks", "routes", "bounce"]:
 				if j.has(k):
 					m.set_meta(k, j[k])
 		ResourceSaver.save(m, "res://assets/%s_%s.res" % [tag, n], ResourceSaver.FLAG_COMPRESS)

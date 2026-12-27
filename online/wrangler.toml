@@ -1,0 +1,18 @@
+# Switch on:  cd online && npx wrangler deploy     (needs a Cloudflare account; the free plan works)
+# Then put the address it prints into ../online.json as {"relay": "wss://..."} and push that file.
+name = "dino-tag-online"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
+
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "1"
+simple = { limit = 30, period = 60 }

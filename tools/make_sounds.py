@@ -13,7 +13,7 @@ def roar(d,base,rough,air):
     t=T(d); u=t/d; f=base*(1+.55*np.sin(np.pi*np.minimum(1,u*1.5))-.35*u)*(1+.06*np.sin(2*np.pi*rough*t)+.05*band(len(t),3,20)); ph=2*np.pi*np.cumsum(f)/SR; v=sum(np.sin(ph*k+k)/k**.8 for k in range(1,14)); v=v*(1+.6*np.sin(2*np.pi*rough*t)); n=band(len(t),base*4,base*24)*air*3; e=np.minimum(1,u*10)*(1-u)**1.2; x=np.tanh((v*.45+n)*1.5)*e; tail=np.zeros(len(t)+int(SR*.5)); tail[:len(t)]=x
     for dl,g in ((.09,.28),(.17,.18),(.31,.1)): k=int(SR*dl); tail[k:k+len(t)]+=x*g
     return tail
-save("roar",roar(1.3,88,27,.8)); save("roar_raptor",roar(.7,330,38,.7)); save("roar_ptera",roar(.8,720,55,.5)); save("roar_rex",roar(1.9,52,21,1.))
+# the dinos' own voices are in make_voices.py
 t=T(.4); save("tag",gl(300+3200*t)*np.exp(-t*7)+.5*band(len(t),900,6000)*np.exp(-t*16)); t=T(.75); save("shift",gl(180+1500*t)*(1+.5*np.sin(150*t))*np.sin(np.pi*t/.75)+.4*band(len(t),2000,8000)*np.sin(np.pi*t/.75)**3)
 t=T(.16); save("beep",(gl(t*0+620)+.4*gl(t*0+1240))*np.exp(-t*16)); t=T(.9); save("go",np.tanh(2*sum(gl(t*0+f*(1+.004*np.sin(35*t))) for f in (196,294,392)))*np.minimum(1,t*20)*np.exp(-t*2.6))
 w=np.zeros(int(SR*1.9))
@@ -21,7 +21,7 @@ for i,f in enumerate((392,494,587,784)): t=T(1.2 if i==3 else .5); a=int(SR*.16*
 save("win",w); w=np.zeros(int(SR*1.5))
 for i,f in enumerate((330,294,247)): t=T(.7); a=int(SR*.24*i); w[a:a+len(t)]+=(gl(t*0+f)+.4*gl(t*0+2*f))*np.exp(-t*4)
 save("lose",w)
-t=T(.5); save("whoosh",band(len(t),300,2500)*np.sin(np.pi*t/.5)**2); t=T(.3); save("flap",band(len(t),90,700)*np.sin(np.pi*t/.3)**1.5); t=T(.8); save("stomp",gl(80*np.exp(-t*3)+26)*np.exp(-t*5)+.5*band(len(t),60,500)*np.exp(-t*9))
+t=T(.5); save("whoosh",band(len(t),300,2500)*np.sin(np.pi*t/.5)**2); t=T(.8); save("stomp",gl(80*np.exp(-t*3)+26)*np.exp(-t*5)+.5*band(len(t),60,500)*np.exp(-t*9))
 t=T(.16); save("step",band(len(t),70,600)*np.exp(-t*32)+.35*band(len(t),1500,6000)*np.exp(-t*38)); t=T(.42); save("rustle",band(len(t),2200,9000)*(np.abs(band(len(t),8,40))**.7)*np.sin(np.pi*t/.42)); t=T(.05); save("click",gl(1200-6000*t)*np.exp(-t*70))
 t=T(.8); hb=lambda a:np.where(t>a,np.exp(-np.maximum(t-a,0)*22)*np.sin(2*np.pi*(62*np.maximum(t-a,0))),0); save("heart",hb(0)+.75*hb(.2))
 n=SR*6; save("water",band(n,250,2600)*.7+band(n,1800,8500)*.45*(1+.3*band(n,.5,3)),.8)

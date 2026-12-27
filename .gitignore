@@ -11,3 +11,6 @@ signing/
 # Blender's raw output, remade by the art scripts
 art/out/
 .DS_Store
+# store listing drafts and the store build stay on this Mac
+store/
+Sound samples/

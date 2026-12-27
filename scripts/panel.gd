@@ -1,6 +1,38 @@
 class_name VRPanel
 extends Node3D
 ## A flat screen floating in the world, showing normal 2D controls. You click it with a claw laser or the mouse.
+## Menu themes: [page, edge, button, main button, titles, soft words, how strongly the pattern shows]
+const LOOKS := [[Color(0.055, 0.09, 0.07, 0.94), Color("8fd13f"), Color("294335"), Color("d9731c"), Color("a6e04a"), Color("cfdccf"), 0.0],
+	[Color("241a06"), Color("ffd45a"), Color("5c4412"), Color("b87a0c"), Color("ffdf80"), Color("f2e6c4"), 0.55],
+	[Color("16220f"), Color("b8d46a"), Color("3a5426"), Color("b8541a"), Color("cdee7a"), Color("dfe8cc"), 0.6],
+	[Color("180705"), Color("ff6a1c"), Color("4c1a10"), Color("d8480a"), Color("ffb03a"), Color("f6dcc8"), 0.6],
+	[Color("0a1c2e"), Color("a8e8ff"), Color("1c4866"), Color("1f86c8"), Color("c4f2ff"), Color("dcedf6"), 0.55],
+	[Color("2a2218"), Color("e6d4a8"), Color("56462e"), Color("9a6630"), Color("f4e6c2"), Color("e6dcc6"), 0.6],
+	[Color("0a0618"), Color("ff3ad0"), Color("2c1660"), Color("b8178f"), Color("40f0ff"), Color("dcd2f6"), 0.5],
+	[Color("142c66"), Color("ffe23a"), Color("2458b8"), Color("e0342a"), Color("ffe23a"), Color("e8f0ff"), 0.6],
+	[Color("36200f"), Color("e0904a"), Color("66391e"), Color("ac4418"), Color("ffc27a"), Color("f2dcc6"), 0.75]]
+const PATTERNS := ["", "gold", "hide", "lava", "ice", "fossil", "neon", "comic", "cave"]
+static var look := 0
+static var inks := {}
+
+static func theme_pick(k: int) -> void:
+	look = clampi(k, 0, LOOKS.size() - 1)
+	Screens.LIME = LOOKS[look][4]
+	Screens.SOFT = LOOKS[look][5]
+
+## Paints the theme's pattern over a page or button. Nothing for the plain one.
+static func ink(strong: float) -> ShaderMaterial:
+	if look == 0:
+		return null
+	var key := "%d %.1f" % [look, strong]
+	if not inks.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = Geo.shader("ink", "shader_type canvas_item; uniform sampler2D pat : repeat_enable, filter_linear_mipmap; uniform float k = 1.0; varying vec2 p; void vertex(){ p = VERTEX; } void fragment(){ vec4 t = texture(pat, p/420.0); COLOR.rgb = mix(COLOR.rgb, t.rgb, t.a*k*smoothstep(0.85, 0.6, dot(COLOR.rgb, vec3(0.33)))); }")
+		m.set_shader_parameter("pat", load("res://assets/theme_%s.png" % PATTERNS[look]))
+		m.set_shader_parameter("k", strong * float(LOOKS[look][6]))
+		inks[key] = m
+	return inks[key]
+
 var vp: SubViewport
 var root: Control
 var size_m: Vector2
@@ -28,8 +60,8 @@ func _init(pixels: Vector2i, metres_wide: float, on_top := false) -> void:
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.albedo_texture = vp.get_texture()
-	m.no_depth_test = on_top
-	m.render_priority = 15 if on_top else 5
+	m.no_depth_test = true          # scenery never hides a menu
+	m.render_priority = 15 if on_top else 12
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 	q.material_override = m
 	add_child(q)
@@ -77,8 +109,12 @@ static func box(col: Color, radius := 26, border := 0, bcol := Color.WHITE, pad 
 	s.anti_aliasing = true
 	return s
 
-func card(r: Rect2, col := Color(0.055, 0.09, 0.07, 0.94), border := Color("8fd13f"), bw := 5) -> Panel:
+func card(r: Rect2, col := Color.TRANSPARENT, border := Color.TRANSPARENT, bw := 5) -> Panel:
 	var p := Panel.new()
+	if col == Color.TRANSPARENT and border == Color.TRANSPARENT:       # a page
+		col = LOOKS[look][0]
+		border = LOOKS[look][1]
+		p.material = ink(0.62)
 	p.position = r.position
 	p.size = r.size
 	p.add_theme_stylebox_override("panel", box(col, 34, bw, border))
@@ -100,6 +136,7 @@ func text(s: String, r: Rect2, fs: int, col := Color.WHITE, al := HORIZONTAL_ALI
 	if big:
 		l.add_theme_font_override("font", Geo.heading())
 	root.add_child(l)
+	l.size = r.size       # again, now that it wraps
 	return l
 
 func button(id: String, s: String, r: Rect2, main_one := false, fs := 42) -> Button:
@@ -110,9 +147,10 @@ func button(id: String, s: String, r: Rect2, main_one := false, fs := 42) -> But
 	b.size = r.size
 	b.add_theme_font_size_override("font_size", fs)
 	b.add_theme_font_override("font", Geo.heading(0.5))
-	var c := Color("d9731c") if main_one else Color("294335")
+	var c: Color = LOOKS[look][3 if main_one else 2]
+	b.material = ink(0.32)
 	b.add_theme_stylebox_override("normal", box(c, 22, 3, c.lightened(0.18)))
-	b.add_theme_stylebox_override("hover", box(c.lightened(0.16), 22, 6, Color("d8ff8a")))
+	b.add_theme_stylebox_override("hover", box(c.lightened(0.16), 22, 6, (LOOKS[look][1] as Color).lightened(0.45)))
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	root.add_child(b)
 	return b

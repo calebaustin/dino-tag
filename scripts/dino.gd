@@ -6,6 +6,7 @@ extends CharacterBody3D
 signal ability_used(kind: String)
 signal thud(weight: float)      # came down from a jump or flight
 signal stepped
+signal breath(strong: float)       # out of puff
 
 var pid := 0
 var species := -1
@@ -15,6 +16,7 @@ var owned := false          # simulated here
 var first_person := false   # hide the body, it's us
 var seeker := false
 var in_round := false
+var boost := 1.0              # wild races even the dinos out
 var frozen := 0.0           # seconds left standing still (just caught)
 var swap_t := 0.0            # just changed dino: either tag rule applies
 
@@ -126,7 +128,10 @@ func _init() -> void:
 	holo.visible = false
 	add_child(holo)
 
-var skins := [0, 0, 0, 0]
+var skins := [0, 0, 0, 0, 0, 0, 0]      # see Skins.look
+var gear_on := 0
+var puff := 0.0                  # how hard it has been running
+var puff_t := 0.0
 
 func info() -> Dictionary:
 	return Species.of(species)
@@ -138,6 +143,7 @@ func set_species(s: int, effect := true) -> void:
 	model.build(s)
 	model.set_badge(badge_mat)
 	model.set_skin(skins[s])
+	gear_on = 0
 	model.headless = first_person
 	model.visible = not first_person or s == Species.PTERA   # flyers see their own wings
 	model.position.z = 0.0
@@ -155,6 +161,14 @@ func wear(all: Array) -> void:
 		skins = all.duplicate()
 		if species >= 0:
 			model.set_skin(skins[species])
+			_dress()
+
+## Hats come off while you hide, so they never give anyone away.
+func _dress() -> void:
+	var k: int = skins[4] if not in_round or seeker else 0
+	if k != gear_on:
+		gear_on = k
+		Gear.put(model, k)
 
 func set_team(is_seeker: bool, playing: bool) -> void:
 	seeker = is_seeker
@@ -163,6 +177,7 @@ func set_team(is_seeker: bool, playing: bool) -> void:
 	badge_mat.albedo_color = color if playing else Color("38b6ff")
 	if species >= 0:
 		model.set_team(Species.RED_SKIN if seeker else Species.GREEN_SKIN, Species.TINT[species] if playing else 0.0, 0.5 if playing and seeker else 0.0)
+		_dress()
 
 func flyer() -> bool:
 	return species == Species.PTERA
@@ -317,7 +332,7 @@ func simulate(delta: float) -> void:
 	flung = maxf(0.0, flung - delta)
 	var floor_now := is_on_floor()
 	_held_moves(delta)
-	var speed: float = Species.SPRINT_SPEED if sprinting else s.speed
+	var speed: float = Species.SPRINT_SPEED if sprinting else s.speed * boost
 	if power > 0.0:
 		speed *= 0.45     # creeping forward, coiled
 	if seeker and in_round:
@@ -334,7 +349,7 @@ func simulate(delta: float) -> void:
 		speed = 0.0
 		charge = 0.0
 	var goal := (wish.normalized() if sprinting else wish.limit_length(1.0)) * speed
-	var acc: float = s.accel
+	var acc: float = s.accel * boost
 	var grav: float = s.gravity
 	if species == Species.PTERA:
 		if floor_now:
@@ -363,7 +378,11 @@ func simulate(delta: float) -> void:
 	velocity = Vector3(h.x, velocity.y - grav * delta, h.z)
 	if species == Species.PTERA:
 		velocity.y = maxf(velocity.y, -2.6)
+	var drop := velocity.y
 	move_and_slide()
+	if drop < -2.5 and is_on_floor() and Land.now and Land.now.springy(global_position):      # boing
+		velocity.y = sqrt(2.0 * grav * 3.7)
+		ability_used.emit("bounce")
 	air = not is_on_floor()
 	_keep_inside()
 	if charging:
@@ -384,7 +403,7 @@ func _keep_inside() -> void:
 		p.y = 4.0
 	global_position = p
 
-const DELAY := 0.1      # friends are shown a tenth of a second late, which hides wifi hiccups
+static var DELAY := 0.1      # friends are shown a tenth of a second late, which hides wifi hiccups
 
 func net_update(p: Vector3, v: Vector3, y: float, hq: Quaternion, l: Vector3, r: Vector3, sp: int, in_air: bool, sent: float, now: float) -> void:
 	if not snaps.is_empty() and sent <= snaps[-1][0]:
@@ -451,6 +470,12 @@ func _listen(delta: float) -> void:
 	if air:
 		n *= 0.5
 	noise = clampf(maxf(n, burst), 0.0, 1.0)
+	# running hard leaves you breathing hard for a few seconds; anyone who has kept still is silent
+	puff = move_toward(puff, 1.0 if seen_speed > 4.5 or air and flyer() else 0.0, delta * (0.22 if seen_speed > 4.5 or air else 0.28))
+	puff_t -= delta
+	if puff > 0.45 and puff_t <= 0.0:
+		puff_t = [1.1, 1.9, 1.2, 2.4][species] * lerpf(1.35, 0.85, puff)
+		breath.emit(puff)
 
 func hear_range() -> float:
 	return 2.0 + 16.0 * noise if noise > 0.02 else 0.0
