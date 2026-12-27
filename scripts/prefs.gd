@@ -12,6 +12,8 @@ static var mouse := 1.0
 static var full := true
 static var dome := 4           # players in the dome, CPU players included
 static var voice := 1          # VoiceChat.OFF, OPEN or HOLD
+static var voice_picked := false      # chose it in Settings, so it's left alone
+static var age := ""          # Meta's age group, store version only
 static var map := 0            # the host's last choice of map
 static var xp := 0
 static var skins := [0, 0, 0, 0]   # unlocked skins for each dino, one bit each
@@ -53,7 +55,10 @@ static func load_all() -> void:
 		if not Skins.owned(i, worn[i]):
 			worn[i] = 0
 	last_host = str(c.get_value("game", "last_host", ""))
-	voice = clampi(int(c.get_value("game", "voice", 1 if OS.has_feature("android") else 2)), 0, 2)
+	age = str(c.get_value("you", "age", ""))
+	voice_picked = bool(c.get_value("game", "voice_picked", false))
+	var first := Account.first_voice(Account.store(), age)
+	voice = clampi(int(c.get_value("game", "voice", first)), 0, 2) if voice_picked or not Account.store() else first
 	if player_name == "":
 		player_name = surprise()
 		save()
@@ -72,6 +77,9 @@ static func save() -> void:
 	var c := ConfigFile.new()
 	c.set_value("you", "name", player_name)
 	c.set_value("you", "xp", xp)
+	if age != "":
+		c.set_value("you", "age", age)
+	c.set_value("game", "voice_picked", voice_picked)
 	c.set_value("you", "skins", skins)
 	c.set_value("you", "worn", worn)
 	for k in have:
@@ -87,6 +95,7 @@ static func save() -> void:
 ## Off, open microphone, or (with a keyboard) hold V.
 static func next_voice(pc: bool) -> void:
 	voice = [2 if pc else 1, 0, 1][voice]
+	voice_picked = true
 	save()
 
 static func voice_name() -> String:

@@ -20,10 +20,10 @@ Windows may say the app is from an unknown publisher: choose **More info**, then
 1. Put everyone on the same wifi. Guest wifi often blocks devices from finding each other.
 2. Everyone needs the same version of the game.
 3. Pick your name on the home screen.
-4. One person chooses **Host game**. Everyone else chooses **Join game** and picks the room.
-5. While you wait for the host, choose **Explore the dome** to try the dinos and their moves. Tags there are just practice.
+4. One person chooses **Host**. Everyone else chooses **Join** and picks the room.
+5. While you wait for the host, choose **Explore** to try the dinos and their moves. Tags there are just practice.
 6. The host picks how many players are in the dome, from 2 to 6. CPU dinos fill the places people don't, and step aside when a friend joins. The CPU seeker is one extra, so everyone can hide.
-7. The host picks the map too, or **Random** for a different one each round.
+7. The host picks the map too, or the **?** (Random) for a different one each round.
 
 ## Maps
 ![Jungle Dome, Volcano Badlands and Frozen Valley](docs/maps.jpg)
@@ -34,7 +34,7 @@ All are the same size, with about the same amount of cover. The hill, the paths 
 ![Giant Bedroom](docs/bedroom.jpg)
 
 ## Races
-The host changes the game from **Hide and seek** in the lobby. On your own, it's under **Play solo**. CPU dinos fill the empty places.
+The host picks a race instead of **Hide & seek** in the lobby. On your own, it's under **Solo**. CPU dinos fill the empty places.
 - **Same dino race:** one lap, everyone is the same dino, with that dino's own gates. Raptors run through them, triceratops smash walls, T-Rexes leap through high rings and pteranodons fly.
 - **Wild race:** 3 laps through tall hoops as any dino, and you can change on the way. The slower dinos get a speed boost, so any of them can win.
 - Once someone finishes, the others have 45 seconds.

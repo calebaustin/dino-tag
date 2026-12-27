@@ -82,9 +82,9 @@ void fragment(){
 	m.set_shader_parameter("nm", load(tex + "_nrm.png"))
 	return m
 
-static func heading(size_boost := 0.7) -> FontVariation:
+static func heading(size_boost := 1.15) -> FontVariation:
 	var f := FontVariation.new()
 	f.base_font = ThemeDB.fallback_font
 	f.variation_embolden = size_boost
-	f.variation_transform = Transform2D(Vector2(1, 0), Vector2(0.18, 1), Vector2.ZERO)
+	f.variation_transform = Transform2D(Vector2(1, 0), Vector2(0.08, 1), Vector2.ZERO)
 	return f

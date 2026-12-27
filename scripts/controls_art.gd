@@ -5,8 +5,8 @@ const L := [["STICK", "Run", Vector2(-20, -62)], ["Y", "Last dino", Vector2(38, 
 const R := [["STICK", "Turn", Vector2(20, -62)], ["B", "Next dino", Vector2(-38, -92)], ["A", "Jump", Vector2(-52, -48)], ["TRIGGER", "Special move", Vector2(58, -128)]]
 
 func _draw() -> void:
-	_one(Vector2(362, 330), -1.0, L)
-	_one(Vector2(638, 330), 1.0, R)
+	_one(Vector2(386, 318), -1.0, L)
+	_one(Vector2(614, 318), 1.0, R)
 
 func _one(c: Vector2, s: float, labels: Array) -> void:
 	var body := Color("e9ece8")
@@ -21,15 +21,18 @@ func _one(c: Vector2, s: float, labels: Array) -> void:
 	draw_circle(c + Vector2(20 * s, -62), 18, hot)
 	for i in 2:
 		draw_circle(c + Vector2((-38 if i == 0 else -52) * s, -92 if i == 0 else -48), 15, hot)
-	var f := ThemeDB.fallback_font
+	var f := VRPanel.heading()
 	var y := 60.0
 	for l in labels:
 		var to: Vector2 = c + l[2]
 		var x := c.x + s * 160
 		var at := Vector2(x, y + 24)
-		draw_polyline(PackedVector2Array([to, Vector2(c.x + s * 112, at.y), at]), Color("a6e04a"), 3, true)
+		draw_polyline(PackedVector2Array([to, Vector2(c.x + s * 112, at.y), at]), VRPanel.INK, 9, true)
+		draw_polyline(PackedVector2Array([to, Vector2(c.x + s * 112, at.y), at]), Color.WHITE, 4, true)
 		var tx := x + 12 if s > 0 else x - 177
 		var al := HORIZONTAL_ALIGNMENT_LEFT if s > 0 else HORIZONTAL_ALIGNMENT_RIGHT
-		draw_string(f, Vector2(tx, y + 16), l[0], al, 165, 21, hot)
-		draw_string(f, Vector2(tx, y + 44), l[1], al, 165, 25, Color.WHITE)
+		for k in 2:
+			var t := Vector2(tx, y + 16 + k * 29)
+			draw_string_outline(f, t, l[k], al, 165, [22, 25][k], 9, VRPanel.INK)
+			draw_string(f, t, l[k], al, 165, [22, 25][k], [Color("ffe650"), Color.WHITE][k])
 		y += 72

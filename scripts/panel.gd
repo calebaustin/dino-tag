@@ -2,15 +2,15 @@ class_name VRPanel
 extends Node3D
 ## A flat screen floating in the world, showing normal 2D controls. You click it with a claw laser or the mouse.
 ## Menu themes: [page, edge, button, main button, titles, soft words, how strongly the pattern shows]
-const LOOKS := [[Color(0.055, 0.09, 0.07, 0.94), Color("8fd13f"), Color("294335"), Color("d9731c"), Color("a6e04a"), Color("cfdccf"), 0.0],
-	[Color("241a06"), Color("ffd45a"), Color("5c4412"), Color("b87a0c"), Color("ffdf80"), Color("f2e6c4"), 0.55],
-	[Color("16220f"), Color("b8d46a"), Color("3a5426"), Color("b8541a"), Color("cdee7a"), Color("dfe8cc"), 0.6],
-	[Color("180705"), Color("ff6a1c"), Color("4c1a10"), Color("d8480a"), Color("ffb03a"), Color("f6dcc8"), 0.6],
-	[Color("0a1c2e"), Color("a8e8ff"), Color("1c4866"), Color("1f86c8"), Color("c4f2ff"), Color("dcedf6"), 0.55],
-	[Color("2a2218"), Color("e6d4a8"), Color("56462e"), Color("9a6630"), Color("f4e6c2"), Color("e6dcc6"), 0.6],
-	[Color("0a0618"), Color("ff3ad0"), Color("2c1660"), Color("b8178f"), Color("40f0ff"), Color("dcd2f6"), 0.5],
-	[Color("142c66"), Color("ffe23a"), Color("2458b8"), Color("e0342a"), Color("ffe23a"), Color("e8f0ff"), 0.6],
-	[Color("36200f"), Color("e0904a"), Color("66391e"), Color("ac4418"), Color("ffc27a"), Color("f2dcc6"), 0.75]]
+const LOOKS := [[Color("2b9a62"), Color("fff0c2"), Color("1f7fb8"), Color("ff7d14"), Color("ffe650"), Color("f0ffe4"), 0.0],
+	[Color("c78a14"), Color("fff3b0"), Color("8f5212"), Color("e2540e"), Color("fff27a"), Color("fff8dc"), 0.55],
+	[Color("5f8f36"), Color("e6f5a8"), Color("2f6e46"), Color("e0701a"), Color("f2ff7a"), Color("f4ffe0"), 0.6],
+	[Color("b03418"), Color("ffcf5e"), Color("6e1f34"), Color("ff8410"), Color("ffe04a"), Color("fff0e0"), 0.6],
+	[Color("2e90d0"), Color("eefcff"), Color("2258a4"), Color("0f9fb4"), Color("eaffff"), Color("f0fbff"), 0.55],
+	[Color("9c7c4e"), Color("fff4d2"), Color("694a2e"), Color("cf6c1c"), Color("fff0b4"), Color("fff8e8"), 0.6],
+	[Color("4a22a8"), Color("ff6ade"), Color("2350cc"), Color("e0249c"), Color("66f4ff"), Color("f0e8ff"), 0.5],
+	[Color("2c66da"), Color("ffe43c"), Color("1b3f9e"), Color("ea3a2e"), Color("ffe43c"), Color("eef4ff"), 0.6],
+	[Color("b0642e"), Color("ffdfa8"), Color("773a1e"), Color("d8471c"), Color("ffe08a"), Color("fff2e0"), 0.75]]
 const PATTERNS := ["", "gold", "hide", "lava", "ice", "fossil", "neon", "comic", "cave"]
 static var look := 0
 static var inks := {}
@@ -109,17 +109,107 @@ static func box(col: Color, radius := 26, border := 0, bcol := Color.WHITE, pad 
 	s.anti_aliasing = true
 	return s
 
-func card(r: Rect2, col := Color.TRANSPARENT, border := Color.TRANSPARENT, bw := 5) -> Panel:
+const INK := Color("14231b")      # the dark line round everything
+
+func _flat(on: Control, r: Rect2, col: Color, radius: int, border := 0, bcol := INK) -> Panel:
 	var p := Panel.new()
-	if col == Color.TRANSPARENT and border == Color.TRANSPARENT:       # a page
-		col = LOOKS[look][0]
-		border = LOOKS[look][1]
-		p.material = ink(0.62)
 	p.position = r.position
 	p.size = r.size
-	p.add_theme_stylebox_override("panel", box(col, 34, bw, border))
-	root.add_child(p)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_theme_stylebox_override("panel", box(col, radius, border, bcol))
+	on.add_child(p)
 	return p
+
+func card(r: Rect2, col := Color.TRANSPARENT, border := Color.TRANSPARENT, bw := 5) -> Panel:
+	if col == Color.TRANSPARENT and border == Color.TRANSPARENT:       # a page: a fat slab with a bone rim
+		return page(r, LOOKS[look][0], LOOKS[look][1])
+	if col.r > 0.9 and col.a < 0.2:      # rows on a page sit in a dip
+		col = Color(0.0, 0.05, 0.05, 0.24 + col.a * 1.6)
+	return _flat(root, r, col, 28, bw, border)
+
+func page(r: Rect2, col: Color, rim: Color) -> Panel:
+	var p := _flat(root, r, INK, 54)
+	_flat(p, Rect2(Vector2(7, 7), r.size - Vector2(14, 14)), rim.darkened(0.22), 48)
+	_flat(p, Rect2(Vector2(7, 7), r.size - Vector2(14, 22)), rim, 48)
+	var f := _flat(p, Rect2(Vector2(23, 23), r.size - Vector2(46, 54)), col, 34, 5, INK)
+	f.material = ink(0.5)
+	_flat(f, Rect2(Vector2(5, 5), Vector2(f.size.x - 10, f.size.y * 0.42)), Color(1, 1, 1, 0.07), 30)
+	for k in 4:       # claw marks in the rim's corners
+		var c := Vector2(30 if k % 2 == 0 else r.size.x - 30, 30 if k < 2 else r.size.y - 38)
+		_flat(p, Rect2(c - Vector2(11, 11), Vector2(22, 22)), rim, 11, 5, INK)
+	return p
+
+## A raised, glossy block: buttons and picture frames.
+func chunk(on: Control, r: Rect2, col: Color, behind := false) -> Panel:
+	var rad := int(minf(30.0, r.size.y * 0.34))
+	var lip := clampf(r.size.y * 0.11, 7.0, 13.0)
+	var base := _flat(on, r, col.darkened(0.42), rad, 5)
+	base.show_behind_parent = behind
+	var f := _flat(base, Rect2(Vector2(5, 5), r.size - Vector2(10, 10 + lip)), col, rad - 5)
+	f.material = ink(0.3)
+	_flat(f, Rect2(6, 5, f.size.x - 12, f.size.y * 0.36), Color(1, 1, 1, 0.17), int(rad * 0.6))
+	base.set_meta("face", f)
+	base.set_meta("col", col)
+	return base
+
+## A page's title, in a jaw full of teeth.
+func banner(s: String, r: Rect2, col := Color.TRANSPARENT) -> void:
+	if col == Color.TRANSPARENT:
+		col = LOOKS[look][3]
+	var fs := mini(int(r.size.y * 0.62), 62)
+	var w := heading().get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	while w > r.size.x - 130.0 and fs > 20:
+		fs -= 2
+		w = heading().get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var j := Jaw.new()
+	j.col = col
+	j.size = Vector2(maxf(w + 120.0, 380.0), r.size.y)
+	j.position = Vector2(r.get_center().x - j.size.x * 0.5, r.position.y - 12.0)
+	root.add_child(j)
+	text(s, Rect2(j.position, Vector2(j.size.x, j.size.y - 22.0)), fs, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+
+class Jaw extends Control:
+	var col := Color.WHITE
+	func _draw() -> void:
+		var h := size.y - 22.0
+		var n := int((size.x - 50.0) / 34.0)
+		var step := (size.x - 50.0) / n
+		for pass_ in 2:
+			for i in n:
+				var x := 25.0 + i * step
+				var a := Vector2(x + 2, h - 10)
+				var b := Vector2(x + step - 2, h - 10)
+				var tip := Vector2(x + step * 0.5, h + 17)
+				if pass_ == 0:
+					draw_polyline(PackedVector2Array([a, tip, b]), VRPanel.INK, 11, true)
+				else:
+					draw_colored_polygon(PackedVector2Array([a, tip, b]), Color("fffbe8"))
+		draw_style_box(VRPanel.box(VRPanel.INK, 30), Rect2(0, 0, size.x, h))
+		draw_style_box(VRPanel.box(col.darkened(0.35), 25), Rect2(6, 6, size.x - 12, h - 12))
+		draw_style_box(VRPanel.box(col, 25), Rect2(6, 6, size.x - 12, h - 20))
+		draw_style_box(VRPanel.box(Color(1, 1, 1, 0.2), 14), Rect2(18, 11, size.x - 36, h * 0.24))
+
+## Sunbeams behind a winner.
+func rays(r: Rect2, col: Color) -> void:
+	var y := Rays.new()
+	y.position = r.position
+	y.size = r.size
+	y.col = col
+	y.clip_contents = true
+	root.add_child(y)
+
+class Rays extends Control:
+	var col := Color.WHITE
+	func _draw() -> void:
+		var c := size * Vector2(0.5, 0.42)
+		for i in 14:
+			var a := i * TAU / 14.0
+			draw_colored_polygon(PackedVector2Array([c, c + Vector2.from_angle(a) * 900.0, c + Vector2.from_angle(a + TAU / 28.0) * 900.0]), col)
+
+## The red spot that says there's something new here.
+func bubble(at: Vector2, s := "!") -> void:
+	_flat(root, Rect2(at - Vector2(27, 27), Vector2(54, 54)), Color("ff3b30"), 27, 5, Color.WHITE)
+	text(s, Rect2(at - Vector2(27, 29), Vector2(54, 54)), 36, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true).add_theme_constant_override("outline_size", 0)
 
 func text(s: String, r: Rect2, fs: int, col := Color.WHITE, al := HORIZONTAL_ALIGNMENT_CENTER, big := false) -> Label:
 	var l := Label.new()
@@ -131,27 +221,73 @@ func text(s: String, r: Rect2, fs: int, col := Color.WHITE, al := HORIZONTAL_ALI
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if not big else TextServer.AUTOWRAP_OFF
 	l.add_theme_font_size_override("font_size", fs)
 	l.add_theme_color_override("font_color", col)
-	l.add_theme_color_override("font_outline_color", Color(0.02, 0.04, 0.03))
-	l.add_theme_constant_override("outline_size", 8)
+	l.add_theme_color_override("font_outline_color", INK)
+	l.add_theme_constant_override("outline_size", 9)
 	if big:
-		l.add_theme_font_override("font", Geo.heading())
+		while fs > 16 and heading().get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 8.0 - fs * 0.3:
+			fs -= 1
+		l.add_theme_font_size_override("font_size", fs)
+		l.add_theme_constant_override("outline_size", clampi(int(fs * 0.3), 9, 24))
+		l.add_theme_color_override("font_shadow_color", INK)
+		l.add_theme_constant_override("shadow_offset_x", 0)
+		l.add_theme_constant_override("shadow_offset_y", clampi(int(fs * 0.07), 2, 8))
+		l.add_theme_constant_override("shadow_outline_size", clampi(int(fs * 0.3), 9, 24))
+		l.add_theme_font_override("font", heading())
 	root.add_child(l)
 	l.size = r.size       # again, now that it wraps
 	return l
 
-func button(id: String, s: String, r: Rect2, main_one := false, fs := 42) -> Button:
+static var fonts := {}
+static func heading(k := 0.0) -> Font:
+	if not fonts.has(k):
+		fonts[k] = Geo.heading() if k == 0.0 else Geo.heading(k)
+	return fonts[k]
+
+const ICONS := {"host": "host", "online_host": "host", "join": "join", "solo": "solo", "trials": "trials", "trial_list": "trials", "online": "online", "skins": "skins",
+	"rules": "rules", "options": "options", "settings": "options", "quit": "leave", "leave": "leave", "home": "back", "trial_home": "back", "skins_no": "back", "maps_no": "back", "cancel": "back", "update_no": "back",
+	"start": "play", "start_solo": "play", "close": "play", "trial_go": "play", "again": "refresh", "trial_again": "refresh", "solo_hide": "hide", "solo_seek": "seek", "maps": "maps", "explore": "explore",
+	"code": "code", "online_code": "code", "refresh": "refresh", "cpu": "cpu", "voice": "voice", "set_voice": "voice", "name": "name", "game": "game", "race_dino": "solo",
+	"update": "update", "update_go": "update", "update_in": "update", "surprise": "surprise", "skin_get": "skins", "item_get": "skins", "name_done": "check", "code_go": "join", "let_go": "join"}
+const BACKS := ["BACK", "HOME", "CANCEL", "LATER"]
+
+## tall: the picture goes on top and the words underneath.
+func button(id: String, s: String, r: Rect2, main_one := false, fs := 42, tall := false) -> Button:
 	var b := Button.new()
 	b.set_meta("id", id)
 	b.text = s
 	b.position = r.position
 	b.size = r.size
-	b.add_theme_font_size_override("font_size", fs)
-	b.add_theme_font_override("font", Geo.heading(0.5))
+	b.pivot_offset = r.size * 0.5
 	var c: Color = LOOKS[look][3 if main_one else 2]
-	b.material = ink(0.32)
-	b.add_theme_stylebox_override("normal", box(c, 22, 3, c.lightened(0.18)))
-	b.add_theme_stylebox_override("hover", box(c.lightened(0.16), 22, 6, (LOOKS[look][1] as Color).lightened(0.45)))
-	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.set_meta("face", chunk(b, Rect2(Vector2.ZERO, r.size), c, true).get_meta("face"))
+	b.set_meta("col", c)
+	var icon: String = ICONS.get(id, "")
+	if s in BACKS:
+		icon = "back"
+	elif icon == "back":      # DONE and GOT IT
+		icon = "check"
+	var pad := StyleBoxEmpty.new()
+	pad.content_margin_bottom = 12
+	var room := r.size.x - 26.0
+	if icon != "" and s != "":
+		var k := minf(r.size.y - 26.0, 96.0) if not tall else r.size.y - 78.0
+		var t := Vector2((r.size.x - k) * 0.5, 10.0) if tall else Vector2(16, (r.size.y - 10.0 - k) * 0.5)
+		if not tall:
+			room -= k + 8.0
+			pad.content_margin_left = k + 14.0
+		else:
+			pad.content_margin_top = k + 6.0
+		picture("res://assets/ui_%s.svg" % icon, Rect2(t, Vector2(k, k)), b)
+	while fs > 16 and heading().get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room:
+		fs -= 1
+	b.add_theme_font_size_override("font_size", fs)
+	b.add_theme_font_override("font", heading())
+	b.add_theme_color_override("font_outline_color", INK)
+	for st in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+		b.add_theme_color_override(st, Color.WHITE)
+	b.add_theme_constant_override("outline_size", clampi(int(fs * 0.3), 8, 18))
+	for st in ["normal", "hover", "pressed", "focus"]:
+		b.add_theme_stylebox_override(st, pad)
 	root.add_child(b)
 	return b
 
@@ -165,16 +301,22 @@ func highlight(b: Button) -> bool:
 	if is_instance_valid(lit) and lit == b:
 		return false
 	if is_instance_valid(lit):
-		lit.remove_theme_stylebox_override("normal")
-		lit.add_theme_stylebox_override("normal", lit.get_meta("was"))
+		_glow(lit, false)
 	lit = b
 	if b:
-		b.set_meta("was", b.get_theme_stylebox("normal"))
-		b.add_theme_stylebox_override("normal", b.get_theme_stylebox("hover"))
+		_glow(b, true)
 	redraw()
 	return b != null
 
-func picture(path: String, r: Rect2) -> void:
+## The button you're pointing at swells and brightens.
+func _glow(b: Button, on: bool) -> void:
+	b.scale = Vector2.ONE * (1.045 if on else 1.0)
+	b.z_index = 0
+	var c: Color = b.get_meta("col")
+	var f: Panel = b.get_meta("face")
+	(f.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = c.lightened(0.24) if on else c
+
+func picture(path: String, r: Rect2, on: Control = null, tint := Color.WHITE) -> void:
 	if not ResourceLoader.exists(path):
 		return
 	var t := TextureRect.new()
@@ -183,4 +325,19 @@ func picture(path: String, r: Rect2) -> void:
 	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	t.position = r.position
 	t.size = r.size
-	root.add_child(t)
+	t.modulate = tint
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	(on if on else root).add_child(t)
+
+## A photo with rounded corners and a dark rim, filling its frame.
+func photo(path: String, r: Rect2) -> void:
+	var f := _flat(root, r, INK, 18)
+	f.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	var t := TextureRect.new()
+	t.texture = load(path)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	t.size = r.size
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	f.add_child(t)
+	_flat(root, r, Color.TRANSPARENT, 18, 5)

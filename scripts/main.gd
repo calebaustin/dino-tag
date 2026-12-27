@@ -11,7 +11,7 @@ const HIDE_TIME := 15.0
 const SEEKER_BOT := -9
 const HOME := Vector3(-1.0, 0, 12.8)          # where you stand on the home screen
 const STAGE := Vector3(3.4, 0, 11.9)          # where the dinos show off
-const VERSION := "1.9"
+const VERSION := "2.0"
 const WITH_CONTROLS := ["home", "host", "wait", "joining", "rules", "pause"]      # screens with the controls card beside them
 
 var phase: int = Phase.LOBBY
@@ -128,6 +128,7 @@ func _ready() -> void:
 	add_child(updater)
 	updater.changed.connect(_updater_news)
 	updater.tidy()
+	Account.ask()
 	player = Player.new()
 	add_child(player)
 	menu = VRPanel.new(Vector2i(1000, 1000), 1.55)
@@ -1228,8 +1229,7 @@ func _go(to: String, note := "") -> void:
 			Screens.home(menu, Prefs.player_name, tip, VERSION, updater.version)
 		"update": _update_page()
 		"solo":
-			var go: Array = [["solo_hide", "HIDE"], ["solo_seek", "SEEK"]] if game == Game.TAG else [["solo_hide", "RACE!"]] + ([["race_dino", "DINO: %s" % Species.of(race_sp).name]] if game == Game.SAME else [])
-			Screens.menu(menu, "PLAY SOLO", go + [["game", "GAME: %s" % GAMES[game]], ["maps", "MAP: %s" % Land.NAMES[pick]], ["solo_size", "PLAYERS: %d" % Prefs.dome], ["home", "BACK"]], tip, ["You and %d CPU %s. If you hide, one more CPU seeks" % [Prefs.dome - 1, "dino" if Prefs.dome == 2 else "dinos"], "One lap, all the same dino, with that dino's own gates", "3 laps. Be any dino, and change whenever you like"][game])
+			Screens.solo(menu, game, race_sp, pick, Prefs.dome)
 		"rules": Screens.rules(menu)
 		"maps": Screens.maps(menu, pick)
 		"skins": Screens.locker(menu, shelf, skin_of, skin_look)
@@ -1477,6 +1477,17 @@ func _press(id: String) -> void:
 	if id.begins_with("key:"):
 		_type(id.trim_prefix("key:"))
 		return
+	if id.begins_with("game:"):
+		game = clampi(int(id.trim_prefix("game:")), 0, 2) as Game
+		if page == "host":
+			_fill_cpu()
+			_push()
+		_go(page)
+		return
+	if id == "prize":      # the level star on the home screen
+		id = "skins"
+	if id == "start_solo":
+		id = "solo_hide"
 	if id.begins_with("map:"):
 		_choose_map(clampi(int(id.trim_prefix("map:")), 0, Land.RANDOM))
 		return
@@ -1672,6 +1683,10 @@ func _press(id: String) -> void:
 				_fill_cpu()
 				_push()
 			_go(page)
+		"more", "fewer" when page == "solo":
+			Prefs.dome = clampi(Prefs.dome + (1 if id == "more" else -1), 2, MAX_PLAYERS)
+			Prefs.save()
+			_go("solo")
 		"more", "fewer":
 			dome = _dome() + (1 if id == "more" else -1)
 			dome = _dome()
@@ -2093,6 +2108,8 @@ func _test_args() -> void:
 		_tour()
 	elif args.has("trialtest"):
 		_trial_test()
+	elif args.has("buttons"):
+		_button_test()
 	elif args.has("pages"):
 		_page_shots()
 	elif args.has("store"):
@@ -2210,7 +2227,7 @@ func _shots() -> void:
 				await _snap(dir + "/update%d.png" % st)
 			updater.state = Updater.IDLE
 		if pg == "join":
-			finder.found["192.168.4.20"] = {"room": "RUBY'S GAME", "count": 2, "id": "a", "proto": 4, "seen": Time.get_ticks_msec()}
+			finder.found["192.168.4.20"] = {"room": "RUBY'S GAME", "count": 2, "id": "a", "proto": Finder.PROTO, "seen": Time.get_ticks_msec()}
 			finder.found["192.168.4.21"] = {"room": "MIGHTY REX'S GAME", "count": 1, "id": "b", "proto": 3, "seen": Time.get_ticks_msec()}
 			_list_games()
 			await _snap(dir + "/join2.png")
@@ -2288,6 +2305,9 @@ func _shots() -> void:
 		o.global_position = player.cam.global_position + player.look().rotated(Vector3.UP, [0.7, -1.6, 2.9][i]) * [6.0, 5.0, 3.0][i]
 	await get_tree().create_timer(0.5).timeout
 	await _snap(dir + "/ring.png")
+	Screens.strip(player.hud, "1:32", 4, 3, "FIND THE GREEN DINOS", true, 4)
+	await _snap(dir + "/loud.png")
+	hud_key = ""
 	player.picker_t = 0.0
 	seekers = {-9: true}
 	_sync_dinos()
@@ -2298,7 +2318,19 @@ func _shots() -> void:
 	await _snap(dir + "/talk.png")
 	_finish("seeker")
 	await get_tree().create_timer(0.5).timeout
+	await _snap(dir + "/won.png")
+	got_xp = 60
+	_go("results")
+	await get_tree().create_timer(0.4).timeout
 	await _snap(dir + "/results.png")
+	_leave()
+	Prefs.saving = false
+	for k in Prefs.have:
+		Prefs.have[k] = 0
+	Prefs.xp = 2600            # prizes waiting
+	_go("home")
+	await get_tree().create_timer(0.4).timeout
+	await _snap(dir + "/home_prize.png")
 	get_tree().quit()
 
 func _snap(path: String) -> void:
@@ -2423,7 +2455,25 @@ func _rules_test() -> void:
 		var got3 := seekers.has(-1)
 		ok = ok and got3 == c[3]
 		print("RULE %s: %s %s" % [c[0], got3, "ok" if got3 == c[3] else "WRONG"])
-	print("RULES ", "PASS" if ok and seek_won else "FAIL")
+	var ages := true      # the store version's voice rules, by age group
+	for g in ["", "CH", "junk", "TN", "AD"]:
+		ages = ages and (Account.first_voice(true, g) == VoiceChat.OFF) == (g not in ["TN", "AD"])
+	var was := [Prefs.voice, Prefs.voice_picked, Prefs.age]
+	Prefs.voice_picked = false
+	Prefs.age = ""
+	Prefs.voice = VoiceChat.OPEN
+	Account.heard("")
+	ages = ages and Prefs.voice == VoiceChat.OPEN and Prefs.age == ""      # no answer changes nothing
+	Account.heard("CH")
+	ages = ages and Prefs.voice == VoiceChat.OFF and Prefs.age == "CH"
+	Prefs.next_voice(false)
+	Account.heard("CH")
+	ages = ages and Prefs.voice == VoiceChat.OPEN      # their own choice sticks
+	Prefs.voice = was[0]
+	Prefs.voice_picked = was[1]
+	Prefs.age = was[2]
+	print("AGES ", "PASS" if ages else "FAIL")
+	print("RULES ", "PASS" if ok and seek_won and ages else "FAIL")
 	get_tree().quit()
 
 ## Measures how movement feels: starting, stopping, slopes, and how smoothly friends glide over patchy wifi.
@@ -3162,6 +3212,71 @@ func _relay_test() -> void:
 			if id != my_id:
 				far.append("%d:%d" % [id, dinos[id].snaps.size()])
 		print("[%d] page=%s phase=%s people=%d snaps=%s note=%s" % [my_id, page, Phase.keys()[phase], _people(), far, join_note])
+
+## --buttons presses the menus' buttons for real and checks they do their job, and that no button hides behind another.
+func _button_test() -> void:
+	Prefs.saving = false
+	await get_tree().create_timer(0.6).timeout
+	var bad := []
+	var look := func():
+		var all := []
+		for b in menu.root.find_children("*", "Button", true, false):
+			var id: String = b.get_meta("id")
+			var hit := menu.button_at(b.get_global_rect().get_center())
+			if hit != b:
+				bad.append("%s: %s is covered" % [page, id])
+			if not Rect2(0, 0, 1000, 1000).encloses(b.get_global_rect()):
+				bad.append("%s: %s is off the page" % [page, id])
+			all.append(id)
+		return all
+	var tap := func(id: String, ok: Callable):
+		if not id in look.call():
+			bad.append("%s: no %s button" % [page, id])
+		_press(id)
+		await get_tree().create_timer(0.1).timeout
+		if not ok.call():
+			bad.append("%s did nothing (page %s)" % [id, page])
+	Prefs.dome = 4
+	game = Game.TAG
+	_go("home")
+	await tap.call("prize", func(): return page == "skins")
+	await tap.call("skins_no", func(): return page == "home")
+	for x in [["rules", "rules"], ["options", "options"], ["trials", "trials"], ["join", "join"]]:
+		await tap.call(x[0], func(): return page == x[1])
+		look.call()
+		_leave() if page == "join" else _go("home")
+	await tap.call("solo", func(): return page == "solo")
+	await tap.call("more", func(): return Prefs.dome == 5 and page == "solo")
+	await tap.call("fewer", func(): return Prefs.dome == 4 and page == "solo")
+	await tap.call("game:1", func(): return game == Game.SAME and page == "solo")
+	var was := race_sp
+	await tap.call("race_dino", func(): return race_sp != was and page == "solo")
+	await tap.call("maps", func(): return page == "maps")
+	await tap.call("map:0", func(): return page == "solo" and pick == 0)
+	await tap.call("start_solo", func(): return _racing())
+	_leave()
+	game = Game.WILD
+	_go("solo")
+	await tap.call("start_solo", func(): return _racing())
+	_leave()
+	_go("solo")
+	await tap.call("game:0", func(): return game == Game.TAG)
+	await tap.call("solo_seek", func(): return phase == Phase.HIDE and seekers.has(my_id))
+	_leave()
+	await tap.call("host", func(): return page == "host")
+	await tap.call("more", func(): return dome == 5 and page == "host")
+	await tap.call("game:2", func(): return game == Game.WILD and page == "host")
+	await tap.call("game:0", func(): return game == Game.TAG and page == "host")
+	var cpu := cpu_seeker
+	await tap.call("cpu", func(): return cpu_seeker != cpu)
+	await tap.call("maps", func(): return page == "maps")
+	await tap.call("maps_no", func(): return page == "host")
+	await tap.call("explore", func(): return _roaming())
+	_leave()
+	for b in bad:
+		print("  ", b)
+	print("BUTTONS ", "PASS" if bad.is_empty() else "FAIL")
+	get_tree().quit()
 
 ## --pages=folder pictures the locker, trials and online pages, in several themes.
 func _page_shots() -> void:
