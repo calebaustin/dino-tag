@@ -20,6 +20,8 @@ var message: Label3D
 var hud: VRPanel
 var picker: VRPanel
 var picker_t := 0.0
+var toast: VRPanel
+var toast_t := 0.0
 var chips: VRPanel           # who is talking
 var blind := false
 var dark := 0.0
@@ -110,6 +112,10 @@ func _ready() -> void:
 	picker.rotation.x = -0.25
 	picker.visible = false
 	cam.add_child(picker)
+	toast = VRPanel.new(Vector2i(560, 190), 0.8, true)
+	toast.position = Vector3(1.02, 0.12, -2.0)
+	toast.visible = false
+	cam.add_child(toast)
 	var q := MeshInstance3D.new()
 	var qm := QuadMesh.new()
 	qm.size = Vector2(4, 4)
@@ -123,6 +129,11 @@ func _ready() -> void:
 	q.material_override = vignette
 	cam.add_child(q)
 
+## A finished quest, off to the side so it never covers the game.
+func cheer(sp: int, what: String, prize: Array) -> void:
+	Screens.toast(toast, sp, what, prize)
+	toast_t = 4.0
+
 func say(text: String, col := Color.WHITE, secs := 2.0) -> void:
 	message.text = text
 	message.modulate = col
@@ -134,7 +145,13 @@ func away(on: bool) -> void:
 	is_away = on
 	special = false
 
+## The controller you run with (0) or turn with (1).
+func stick(i: int) -> XRController3D:
+	return hands[1 - i if Prefs.lefty else i]
+
 func buzz(amp := 0.6, dur := 0.15) -> void:
+	if not Prefs.rumble:
+		return
 	for h in hands:
 		h.trigger_haptic_pulse("haptic", 0.0, amp, dur, 0.0)
 
@@ -150,6 +167,8 @@ func setup_desktop() -> void:
 	hud.rotation.x = 0.0
 	chips.scale = Vector3.ONE * 1.4
 	chips.position = Vector3(-2.35, 0.3, -2.0)
+	toast.scale = Vector3.ONE * 1.4
+	toast.position = Vector3(2.25, 0.5, -2.0)
 	picker.scale = Vector3.ONE * 1.4
 	picker.position = Vector3(0, -0.96, -1.7)
 	picker.rotation.x = 0.0
@@ -198,7 +217,7 @@ func _ability(i: int) -> void:
 	if not can_move or autoplay:
 		return
 	dino.aim = look()
-	if dino.use_ability():
+	if dino.use_ability() and Prefs.rumble:
 		hands[i].trigger_haptic_pulse("haptic", 0.0, 0.7, 0.12, 0.0)
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -245,6 +264,8 @@ func _process(delta: float) -> void:
 		return
 	msg_t -= delta
 	picker_t -= delta
+	toast_t -= delta
+	toast.visible = toast_t > 0.0 and not menu_open
 	picker.visible = picker_t > 0.0 and not menu_open
 	dark = move_toward(dark, 0.985 if blind else 0.0, delta * 2.0)
 	vignette.set_shader_parameter("dark", dark)
@@ -287,7 +308,7 @@ func _process(delta: float) -> void:
 func _wish(delta: float) -> Vector3:
 	var s := Vector2.ZERO
 	if vr:
-		s = hands[0].get_vector2("primary")
+		s = stick(0).get_vector2("primary")
 		var push := clampf((s.length() - 0.12) / 0.83, 0.0, 1.0)      # a gentle push is a quiet walk
 		s = s.normalized() * push
 	else:
@@ -327,7 +348,7 @@ func _flap_check() -> void:
 func _turn(delta: float) -> void:
 	if not vr or autoplay:
 		return
-	var x := hands[1].get_vector2("primary").x
+	var x := stick(1).get_vector2("primary").x
 	if Prefs.smooth_turn:
 		if absf(x) > 0.2:
 			var c := cam.global_position

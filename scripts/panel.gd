@@ -243,7 +243,7 @@ static func heading(k := 0.0) -> Font:
 		fonts[k] = Geo.heading() if k == 0.0 else Geo.heading(k)
 	return fonts[k]
 
-const ICONS := {"host": "host", "online_host": "host", "join": "join", "solo": "solo", "trials": "trials", "trial_list": "trials", "online": "online", "skins": "skins",
+const ICONS := {"school": "medal", "school_play": "play", "school_skip": "explore", "set_sound": "call", "host": "host", "online_host": "host", "join": "join", "solo": "solo", "trials": "trials", "quests": "quests", "quests_no": "back", "road": "road", "prize_ok": "play", "trial_list": "trials", "online": "online", "skins": "skins",
 	"rules": "rules", "options": "options", "settings": "options", "quit": "leave", "leave": "leave", "home": "back", "trial_home": "back", "skins_no": "back", "maps_no": "back", "cancel": "back", "update_no": "back",
 	"start": "play", "start_solo": "play", "close": "play", "trial_go": "play", "again": "refresh", "trial_again": "refresh", "solo_hide": "hide", "solo_seek": "seek", "maps": "maps", "explore": "explore",
 	"code": "code", "online_code": "code", "refresh": "refresh", "cpu": "cpu", "voice": "voice", "set_voice": "voice", "name": "name", "game": "game", "race_dino": "solo",

@@ -6,20 +6,34 @@ var amb: AudioStreamPlayer
 var streams := {}
 var next := 0
 
+## Game sounds have their own volume, so turning them down never hides your friends' voices.
+static func set_loud() -> void:
+	var b := AudioServer.get_bus_index("Game")
+	if b < 0:
+		AudioServer.add_bus()
+		b = AudioServer.bus_count - 1
+		AudioServer.set_bus_name(b, "Game")
+	AudioServer.set_bus_volume_db(b, linear_to_db(maxf(0.01, Prefs.loud / 4.0)))
+	AudioServer.set_bus_mute(b, Prefs.loud == 0)
+
 func _ready() -> void:
+	set_loud()
 	for f in ["tag", "shift", "beep", "go", "win", "lose", "whoosh", "stomp", "flap", "step", "rustle", "heart", "click", "sprint", "charge", "lunge", "crash", "ring", "medal", "bounce", "smash"] + _dino_files():
 		streams[f] = load("res://sounds/%s.wav" % f)
 	for i in 22:
 		var p := AudioStreamPlayer3D.new()
 		p.unit_size = 7.0
 		p.max_distance = 45.0
+		p.bus = "Game"
 		add_child(p)
 		pool.append(p)
 	flat = AudioStreamPlayer.new()
 	flat.max_polyphony = 4
+	flat.bus = "Game"
 	add_child(flat)
 	amb = AudioStreamPlayer.new()
 	amb.volume_db = -9
+	amb.bus = "Game"
 	add_child(amb)
 
 const WHO := ["raptor", "trike", "ptera", "rex"]

@@ -257,6 +257,7 @@ func _water(fall: Array, pool: Array) -> void:
 	var w: AudioStreamWAV = load("res://sounds/%s.wav" % ("lava" if kind == VOLCANO else "water"))
 	snd.stream = w
 	snd.unit_size = 4.0
+	snd.bus = "Game"
 	snd.max_distance = 26.0
 	snd.position = at + Vector3(0, 1.5, 0)
 	snd.autoplay = true

@@ -25,7 +25,7 @@ static func home(p: VRPanel, who: String, note: String, version: String, fresh :
 	p.picture("res://assets/ui_skins.svg", Rect2(856, 412, 92, 92))
 	p.button("host", "HOST", Rect2(56, 522, 434, 148), true, 64)
 	p.button("join", "JOIN", Rect2(510, 522, 434, 148), true, 64)
-	var row := [["solo", "SOLO"], ["trials", "TIME TRIALS"]] + ([] if OS.has_feature("store") else [["online", "ONLINE"]]) + [["skins", "LOCKER"]]      # the store build leaves the online trial out
+	var row := [["solo", "SOLO"], ["trials", "TRIALS"]] + ([] if OS.has_feature("store") else [["online", "ONLINE"]]) + [["quests", "QUESTS"], ["skins", "LOCKER"]]      # the store build leaves the online trial out
 	var w := (888.0 - 16.0 * (row.size() - 1)) / row.size()
 	for i in row.size():
 		p.button(row[i][0], row[i][1], Rect2(56 + i * (w + 16), 684, w, 142), false, 32, true)
@@ -35,8 +35,13 @@ static func home(p: VRPanel, who: String, note: String, version: String, fresh :
 	w = (888.0 - 16.0 * (small.size() - 1)) / small.size()
 	for i in small.size():
 		p.button(small[i][0], small[i][1], Rect2(56 + i * (w + 16), 838, w, 66), false, 28)
-	if fresh != "" and note == "":
-		p.button("update", "NEW VERSION %s!" % fresh, Rect2(220, 908, 560, 60), true, 30)
+	var new_here := Prefs.xp == 0 and not Prefs.schooled
+	if note == "" and (fresh != "" or new_here):
+		var both := fresh != "" and new_here
+		if new_here:
+			p.button("school", "NEW? START HERE!", Rect2(56, 908, 384, 60) if both else Rect2(220, 908, 560, 60), true, 30)
+		if fresh != "":
+			p.button("update", "NEW VERSION %s!" % fresh, Rect2(456, 908, 384, 60) if both else Rect2(220, 908, 560, 60), true, 30)
 	else:
 		p.text(note if note != "" else "Playing with friends? Get on the same wifi", Rect2(56, 904, 780, 56), 27, LIME if note != "" else SOFT)
 	p.text("v" + version, Rect2(850, 912, 90, 40), 22, SOFT)
@@ -166,13 +171,17 @@ static func locker(p: VRPanel, tab: String, sp: int, look: int) -> void:
 		if on or not own:      # a tick for what you're using, a padlock for what you haven't got
 			p.picture("res://assets/ui_%s.svg" % ("check" if on else "lock"), Rect2(r.end.x - 62, r.position.y - 4, 60, 60), null, Color.WHITE if on or free == 0 else Color(1.0, 1.0, 1.0, 0.75))
 	var mine := Skins.owned(sp, look) if tab == "skins" else Skins.has(tab, look)
+	var road := Quests.where(sp, [tab, look])
 	var tip: String = {"skins": "Patterns for each dino", "wear": "Hidden while you hide", "call": "Your roar, for every dino", "theme": "Changes how your own menus look", "badge": "Shows beside your name"}[tab]
-	p.text("You can unlock %d %s: pick anything" % [free, "thing" if free == 1 else "things"] if free > 0 and not mine else tip if free > 0 or Skins.count() >= Skins.total() else "%s.  Next unlock at level %d" % [tip, lv + 1], Rect2(40, 780, 920, 54), 27, Color("ffe650") if free > 0 else SOFT)
+	if not mine:
+		tip = "Prize %d on the %s road" % [road[1] + 1, Species.of(road[0]).name] if not road.is_empty() else "Use a free pick. You get one at level %d" % Skins.next_pick() if Skins.next_pick() > 0 else "Use a free pick"
+	p.text("You can unlock %d %s: pick anything" % [free, "thing" if free == 1 else "things"] if free > 0 and not mine else tip if free > 0 or Skins.count() >= Skins.total() else tip, Rect2(40, 780, 920, 54), 27, Color("ffe650") if free > 0 else SOFT)
 	if free > 0 and not mine:
 		p.button("skin_get" if tab == "skins" else "item_get", "UNLOCK " + names[look], Rect2(50, 844, 600, 116), true, 38)
 		p.button("skins_no", "BACK", Rect2(670, 844, 280, 116), false, 40)
 	else:
-		p.button("skins_no", "BACK", Rect2(280, 850, 440, 104), false, 40)
+		p.button("quests", "QUESTS", Rect2(50, 844, 540, 116), true, 48)
+		p.button("skins_no", "BACK", Rect2(610, 844, 340, 116), false, 44)
 
 static func _swatch(p: VRPanel, tab: String, k: int, r: Rect2) -> void:
 	match tab:
@@ -436,18 +445,18 @@ static func options(p: VRPanel) -> void:
 	p.card(Rect2(8, 8, 984, 984))
 	p.banner("SETTINGS", Rect2(40, 30, 920, 100))
 	var on := func(b: bool): return "ON" if b else "OFF"
-	var rows := [["name", "Your name", Prefs.player_name], ["set_ring", "Sound ring", on.call(Prefs.ring)], ["set_voice", "Team voice", Prefs.voice_name()]]
+	var rows := [["name", "YOUR NAME", Prefs.player_name], ["set_ring", "SOUND RING", on.call(Prefs.ring)], ["set_sound", "GAME SOUNDS", "%d%%" % (Prefs.loud * 25) if Prefs.loud > 0 else "OFF"], ["set_voice", "TEAM VOICE", Prefs.voice_name()]]
 	if pc:
-		rows += [["set_mouse", "Mouse speed", "%d%%" % roundi(Prefs.mouse * 100)], ["set_full", "Full screen", on.call(Prefs.full)]]
+		rows += [["set_mouse", "MOUSE SPEED", "%d%%" % roundi(Prefs.mouse * 100)], ["set_full", "FULL SCREEN", on.call(Prefs.full)]]
 	else:
-		rows += [["set_turn", "Turning", "SMOOTH" if Prefs.smooth_turn else "SNAP"], ["set_comfort", "Dark edges", on.call(Prefs.comfort)]]
-	var y := 160.0
-	for r in rows:
-		p.card(Rect2(60, y, 880, 104), Color(1, 1, 1, 0.05), LIME, 0)
-		p.text(r[1], Rect2(96, y, 440, 104), 36, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
-		p.button(r[0], r[2], Rect2(540, y + 10, 376, 84), false, 36)
-		y += 114
-	p.text("Voice is only for wifi games. Your team hears you, and nothing is recorded." if pc else "Voice is for your team in wifi games, and nothing is recorded. Snap turning and dark edges help with queasiness.", Rect2(80, 742, 840, 80), 28, SOFT)
+		rows += [["set_turn", "TURNING", "SMOOTH" if Prefs.smooth_turn else "SNAP"], ["set_comfort", "DARK EDGES", on.call(Prefs.comfort)], ["set_stick", "RUN WITH", "RIGHT STICK" if Prefs.lefty else "LEFT STICK"], ["set_buzz", "RUMBLE", on.call(Prefs.rumble)]]
+	var tall := 150.0 if not pc else 186.0
+	for i in rows.size():
+		var at := Vector2(48 + (i % 2) * 456, 146 + (i / 2) * (tall + 4))
+		p.card(Rect2(at, Vector2(448, tall)), Color(0, 0, 0, 0.13), LIME, 0)
+		p.text(rows[i][1], Rect2(at + Vector2(16, 4), Vector2(416, tall - 100)), 34, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+		p.button(rows[i][0], rows[i][2], Rect2(at + Vector2(24, tall - 96), Vector2(400, 86)), false, 40)
+	p.text("Voice is only for wifi games. Your team hears you, and nothing is recorded." if pc else "Voice is for your team in wifi games, and nothing is recorded. Snap turning and dark edges help with queasiness.", Rect2(80, 764, 840, 80), 28, SOFT)
 	p.button("home", "DONE", Rect2(220, 850, 560, 104), true)
 
 static func typing(p: VRPanel, now: String) -> void:
@@ -504,11 +513,11 @@ static func raced(p: VRPanel, rows: Array, can_leave: bool, online: bool, got: i
 	p.clear()
 	p.card(Rect2(8, 8, 984, 984))
 	p.banner("RACE RESULTS", Rect2(40, 30, 920, 110))
-	p.text(sub, Rect2(80, 136, 840, 44), 30, SOFT)
+	p.text(sub, Rect2(80, 134, 840, 40), 28, SOFT)
 	for c in [["DINO", 150, 300, HORIZONTAL_ALIGNMENT_LEFT], ["TIME", 510, 300, HORIZONTAL_ALIGNMENT_LEFT], ["WINS", 830, 110, HORIZONTAL_ALIGNMENT_CENTER]]:
-		p.text(c[0], Rect2(c[1], 196, c[2], 40), 24, LIME, c[3])
-	var y := 244.0
-	var tall := minf(92.0, 420.0 / maxi(1, rows.size()))
+		p.text(c[0], Rect2(c[1], 172, c[2], 40), 28, LIME, c[3])
+	var y := 216.0
+	var tall := minf(84.0, 370.0 / maxi(1, rows.size()))
 	var h := tall - 10.0
 	for r in rows:
 		p.card(Rect2(44, y, 912, h), Color(1, 1, 1, 0.1 if r.me else 0.045), LIME, 3 if r.me else 0)
@@ -563,11 +572,10 @@ static func results(p: VRPanel, won: String, rows: Array, can_leave: bool, onlin
 	var seek := won == "seeker"
 	p.card(Rect2(8, 8, 984, 984))
 	p.banner("SEEKERS WIN!" if seek else "HIDERS WIN!", Rect2(40, 34, 920, 108), Color("d8301f") if seek else Color("3aa83a"))
-	p.text("Everyone was found" if seek else "Time ran out before everyone was found", Rect2(80, 136, 840, 44), 30, SOFT)
 	for c in [["DINO", 70, 300, HORIZONTAL_ALIGNMENT_LEFT], ["THIS ROUND", 390, 300, HORIZONTAL_ALIGNMENT_LEFT], ["CAUGHT", 690, 130, HORIZONTAL_ALIGNMENT_CENTER], ["WINS", 830, 110, HORIZONTAL_ALIGNMENT_CENTER]]:
-		p.text(c[0], Rect2(c[1], 196, c[2], 40), 24, LIME, c[3])
-	var y := 244.0
-	var tall := minf(92.0, 420.0 / maxi(1, rows.size()))      # up to seven dinos
+		p.text(c[0], Rect2(c[1], 172, c[2], 40), 28, LIME, c[3])
+	var y := 216.0
+	var tall := minf(84.0, 370.0 / maxi(1, rows.size()))      # up to seven dinos
 	var h := tall - 10.0
 	for r in rows:
 		p.card(Rect2(44, y, 912, h), Color(1, 1, 1, 0.1 if r.me else 0.045), LIME, 3 if r.me else 0)
@@ -582,6 +590,13 @@ static func results(p: VRPanel, won: String, rows: Array, can_leave: bool, onlin
 
 ## The bottom of both score pages: XP, and what to do next.
 static func _after(p: VRPanel, can_leave: bool, online: bool, got: int) -> void:
+	var q := Quests.nearest()
+	if not q.is_empty():
+		var it: Array = Quests.ALL[q[0]][q[1]]
+		p.card(Rect2(44, 596, 912, 72), Color(0, 0, 0, 0.16), LIME, 0)
+		p.picture("res://assets/face_%s.png" % Species.of(q[0]).file, Rect2(54, 600, 96, 62))
+		p.text(it[0], Rect2(160, 598, 440, 66), 34, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, true)
+		meter(p, Rect2(612, 610, 328, 44), float(q[2]) / it[1], Quests.progress(it, q[2]))
 	var lv := Skins.level(Prefs.xp)
 	var up := lv > Skins.level(Prefs.xp - got)
 	p.text("LEVEL UP!  %d" % lv if up else "LEVEL %d" % lv, Rect2(56, 676, 250, 62), 34, Color("ffe650"), HORIZONTAL_ALIGNMENT_LEFT, true)
@@ -629,7 +644,8 @@ static func rules(p: VRPanel) -> void:
 			p.picture("res://assets/ui_%s.svg" % all[i][0], Rect2(r.position + Vector2(24, 14), Vector2(116, 116)))
 		p.text(all[i][2], Rect2(r.position.x + (190 if i == 4 else 148), r.position.y + 22, 250 if i == 4 else 292, 96), 48, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
 		p.text(all[i][3], Rect2(r.position.x + 12, r.position.y + 132, 424, 58), 29, Color.WHITE)
-	p.button("home", "GOT IT", Rect2(260, 858, 480, 102), true, 52)
+	p.button("school", "DINO SCHOOL", Rect2(48, 858, 500, 102), true, 50)
+	p.button("home", "GOT IT", Rect2(568, 858, 384, 102), false, 50)
 
 ## Every dino side by side with its ability, the buttons that step through them, and details of the one you are.
 static func picker(p: VRPanel, cur: int, team: Color) -> void:
@@ -695,7 +711,7 @@ static func strip(p: VRPanel, clock: String, hiders: int, seekers: int, note: St
 		p.card(Rect2(x, 14, 148, 72), Color(0.03, 0.08, 0.06, 0.75), c, 5)
 		p.picture("res://assets/ui_head.svg", Rect2(x + 8, 16, 66, 66), null, c.lightened(0.15))
 		p.text(str(hiders if s == 0 else seekers), Rect2(x + 74, 12, 66, 72), 52, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
-	p.text(note, Rect2(0, 98, 800, 46), 33, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+	p.text(note, Rect2(0, 94, 800, 50), 40, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
 	feet(p, Vector2(294, 140), loud)
 
 ## How much noise you're making, as footprints.
@@ -704,3 +720,169 @@ static func feet(p: VRPanel, at: Vector2, loud: int) -> void:
 	for i in 5:
 		var c := Color("8dff5a") if i < 1 else (Color("ffc23a") if i < 3 else Color("ff5a34"))
 		p.picture("res://assets/ui_foot.svg", Rect2(at + Vector2(i * 43, 0), Vector2(42, 46)), null, c if i < loud else Color(1, 1, 1, 0.3))
+
+# ---------------------------------------------------------------- quests
+
+## The four dinos along the top, with how many prizes each has.
+static func _dinos(p: VRPanel, sp: int) -> void:
+	for i in 4:
+		var r := Rect2(50 + i * 228, 134, 216, 138)
+		p.button("quest_of:%d" % i, "", r, i == sp)
+		p.picture("res://assets/face_%s.png" % Species.of(i).file, Rect2(r.position + Vector2(24, 6), Vector2(168, 84)))
+		p.text(Species.of(i).name, Rect2(r.position.x + 4, r.position.y + 84, 208, 40), 26, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+
+## A bar with words on it.
+static func meter(p: VRPanel, r: Rect2, part: float, s: String) -> void:
+	var rad := int(r.size.y * 0.5)
+	p._flat(p.root, r, Color(0.02, 0.07, 0.06, 0.75), rad, 5)
+	var w := (r.size.x - 10.0) * clampf(part, 0.0, 1.0)
+	if w > 4.0:
+		p._flat(p.root, Rect2(r.position + Vector2(5, 5), Vector2(maxf(w, r.size.y - 10), r.size.y - 10)), Color("ff9d1c"), rad - 5)
+	p.text(s, Rect2(r.position - Vector2(0, 3), r.size), int(r.size.y * 0.66), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+
+static func _prize(p: VRPanel, x: Array, r: Rect2) -> void:
+	if x[0] == "pick":
+		p.picture("res://assets/ui_skins.svg", r)
+	elif x[0] == "skins":
+		_swatch(p, "skins", x[1], r)
+		p._flat(p.root, r, Color.TRANSPARENT, 4, 5)
+	else:
+		_swatch(p, x[0], x[1], r)
+
+static func quests(p: VRPanel, sp: int) -> void:
+	p.clear()
+	p.card(Rect2(8, 8, 984, 984))
+	p.banner("QUESTS", Rect2(40, 30, 920, 96))
+	_dinos(p, sp)
+	var now: Array = Quests.book(sp).now
+	p.text("Play as the %s to do these" % Species.of(sp).name if not now.is_empty() else "", Rect2(50, 276, 900, 42), 29, SOFT)
+	for i in now.size():
+		var q: Array = Quests.ALL[sp][now[i][0]]
+		var r := Rect2(50, 324 + i * 160, 900, 150)
+		p.card(r, Color(1, 1, 1, 0.06))
+		p.chunk(p.root, Rect2(r.position + Vector2(12, 11), Vector2(128, 128)), VRPanel.LOOKS[VRPanel.look][3])
+		p.picture("res://assets/ui_%s.svg" % Quests.ICONS[q[2]], Rect2(r.position + Vector2(24, 17), Vector2(104, 104)))
+		p.text(q[0], Rect2(r.position + Vector2(156, 8), Vector2(730, 70)), 44, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, true)
+		meter(p, Rect2(r.position + Vector2(158, 86), Vector2(720, 48)), float(now[i][1]) / q[1], Quests.progress(q, now[i][1]))
+	if now.is_empty():
+		p.picture("res://assets/face_%s.png" % Species.of(sp).file, Rect2(200, 330, 600, 300))
+		p.text("ALL QUESTS DONE!", Rect2(50, 640, 900, 110), 84, LIME, HORIZONTAL_ALIGNMENT_CENTER, true)
+	var n := Quests.earned(sp)
+	p.button("road", "", Rect2(50, 818, 590, 142), true)
+	p.picture("res://assets/ui_road.svg", Rect2(66, 830, 104, 104))
+	p.text("PRIZES %d/10" % n, Rect2(176, 818, 346 if n < 10 else 450, 128), 54, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+	if n < 10:       # the next one, waiting
+		_prize(p, Quests.ROADS[sp][n], Rect2(530, 838, 88, 88))
+	p.button("quests_no", "BACK", Rect2(660, 818, 290, 142), false, 48)
+
+## Ten prizes along a trail of footprints.
+static func road(p: VRPanel, sp: int) -> void:
+	p.clear()
+	p.card(Rect2(8, 8, 984, 984))
+	p.banner("%s PRIZES" % Species.of(sp).name, Rect2(40, 30, 920, 96))
+	_dinos(p, sp)
+	var n := Quests.earned(sp)
+	var from: int = Quests.STEPS[n - 1] if n > 0 else 0
+	var left: int = Quests.STEPS[n] - Quests.done(sp) if n < 10 else 0
+	meter(p, Rect2(90, 286, 820, 52), 1.0 if n >= 10 else float(Quests.done(sp) - from) / (Quests.STEPS[n] - from), "ALL DONE!" if n >= 10 else "1 more quest!" if left == 1 else "%d more quests" % left)
+	var spots := []
+	for i in 10:
+		spots.append(Vector2(134 + (i if i < 5 else 9 - i) * 183, 460 + (i / 5) * 262))
+	for i in 9:
+		var a: Vector2 = spots[i]
+		var b: Vector2 = spots[i + 1]
+		var c := (a + b) * 0.5
+		p.picture("res://assets/ui_foot.svg", Rect2(c - Vector2(26, 26), Vector2(52, 52)), null, Color("ffd640") if i + 1 < n else Color(1, 1, 1, 0.5))
+	for i in 10:
+		var x: Array = Quests.ROADS[sp][i]
+		var have := Quests.owns(sp, x)
+		var on := have and Quests.wearing(sp, x)
+		var r := Rect2(spots[i] - Vector2(77, 102), Vector2(154, 204))
+		if have:
+			p.button("own:%d:%s:%d" % [sp, x[0], x[1]], "", r, true)
+		else:
+			p.chunk(p.root, r, VRPanel.LOOKS[VRPanel.look][2])
+		_prize(p, x, Rect2(r.position + Vector2(20, 26), Vector2(114, 100)))
+		p.text(Quests.title(x), Rect2(r.position + Vector2(3, 134), Vector2(148, 46)), 27, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+		p._flat(p.root, Rect2(r.position + Vector2(-10, -12), Vector2(50, 50)), VRPanel.INK, 25)
+		p.text(str(i + 1), Rect2(r.position + Vector2(-10, -14), Vector2(50, 50)), 28, LIME, HORIZONTAL_ALIGNMENT_CENTER, true)
+		if on or not have:
+			p.picture("res://assets/ui_%s.svg" % ("check" if on else "lock"), Rect2(r.position + Vector2(108, -14), Vector2(56, 56)))
+	p.text("Tap a prize to wear it" if n > 0 else "Finish quests to walk the trail", Rect2(50, 832, 560, 128), 32, SOFT)
+	p.button("quests", "QUESTS", Rect2(620, 838, 330, 118), false, 44)
+
+## What you earned in the game just finished.
+static func prize(p: VRPanel, news: Dictionary) -> void:
+	p.clear()
+	p.page(Rect2(8, 60, 984, 880), Color("2a7ac0"), Color("fff0c2"))
+	p.rays(Rect2(36, 88, 928, 816), Color(1, 0.95, 0.5, 0.2))
+	var n: int = news.quests.size()
+	p.banner("QUEST DONE!" if n == 1 else "%d QUESTS DONE!" % n, Rect2(40, 92, 920, 112))
+	var got: Array = news.prizes
+	var show := mini(n, 3 if got.is_empty() else 2)
+	for i in show:
+		var q: Array = news.quests[n - show + i]
+		var y := 224.0 + i * (110 if got.is_empty() else 84)
+		p.picture("res://assets/face_%s.png" % Species.of(q[0]).file, Rect2(90, y, 110, 76))
+		p.text(q[1], Rect2(210, y, 620, 76), 42, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, true)
+		p.picture("res://assets/ui_check.svg", Rect2(850, y + 6, 64, 64))
+	if got.is_empty():
+		var sp: int = news.quests[-1][0]
+		var e := Quests.earned(sp)
+		if e < 10:
+			p.text("%s'S NEXT PRIZE" % Species.of(sp).name, Rect2(50, 560, 900, 50), 36, SOFT)
+			var from: int = Quests.STEPS[e - 1] if e > 0 else 0
+			_prize(p, Quests.ROADS[sp][e], Rect2(740, 612, 130, 120))
+			meter(p, Rect2(130, 644, 580, 56), float(Quests.done(sp) - from) / (Quests.STEPS[e] - from), "%d more to go" % (Quests.STEPS[e] - Quests.done(sp)))
+	else:
+		var wide := mini(got.size(), 3)
+		for i in wide:
+			var it: Array = got[got.size() - wide + i]
+			var x: Array = it[1]
+			var r := Rect2(500 - wide * 140 + i * 280 + 8, 400, 264, 340)
+			p.chunk(p.root, r, Color("ff7d14"))
+			_prize(p, x, Rect2(r.position + Vector2(42, 24), Vector2(180, 150)))
+			p.text(Quests.title(x), Rect2(r.position + Vector2(6, 178), Vector2(252, 54)), 38, LIME, HORIZONTAL_ALIGNMENT_CENTER, true)
+			if x[0] != "pick":
+				var on := Quests.wearing(it[0], x)
+				p.button("own:%d:%s:%d" % [it[0], x[0], x[1]], "ON!" if on else "USE IT", Rect2(r.position + Vector2(22, 240), Vector2(220, 78)), false, 38)
+			else:
+				p.text("See your locker", Rect2(r.position + Vector2(6, 244), Vector2(252, 60)), 28, Color.WHITE)
+	p.button("prize_ok", "NEXT", Rect2(280, 776, 440, 116), true, 60)
+
+## A finished quest, during the game.
+static func toast(p: VRPanel, sp: int, what: String, x: Array) -> void:
+	p.clear()
+	p.card(Rect2(4, 4, 552, 182), Color(0.04, 0.14, 0.1, 0.9), Color("fff0c2"), 8)
+	if x.is_empty():
+		p.picture("res://assets/face_%s.png" % Species.of(sp).file, Rect2(20, 34, 150, 120))
+	else:
+		_prize(p, x, Rect2(30, 36, 130, 116))
+	p.text("QUEST DONE!" if x.is_empty() else "NEW PRIZE!", Rect2(180, 14, 366, 66), 46, LIME, HORIZONTAL_ALIGNMENT_LEFT, true)
+	p.text(what, Rect2(182, 76, 364, 52), 32, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, true)
+	p.text("+%d XP" % Quests.XP if x.is_empty() else Quests.title(x), Rect2(182, 126, 364, 46), 30, Color("8dff5a"), HORIZONTAL_ALIGNMENT_LEFT, true)
+
+# ---------------------------------------------------------------- Dino School
+
+static func lesson(p: VRPanel, n: int, of: int, title: String, how: String, part: float) -> void:
+	p.clear()
+	p.card(Rect2(6, 4, 788, 180), Color(0.04, 0.12, 0.09, 0.86), Color("fff0c2"), 7)
+	p.text(title, Rect2(28, 10, 560, 66), 54, LIME, HORIZONTAL_ALIGNMENT_LEFT, true)
+	p.text("%d of %d" % [n, of], Rect2(590, 14, 180, 56), 36, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
+	p.text(how, Rect2(20, 74, 760, 56), 40, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+	meter(p, Rect2(120, 138, 560, 32), part, "")
+
+static func graduated(p: VRPanel, xp: int) -> void:
+	p.clear()
+	p.page(Rect2(8, 60, 984, 880), Color("2a7ac0"), Color("fff0c2"))
+	p.rays(Rect2(36, 88, 928, 816), Color(1, 0.95, 0.5, 0.2))
+	p.banner("DINO SCHOOL", Rect2(40, 92, 920, 112))
+	p.text("YOU DID IT!", Rect2(40, 220, 920, 150), 124, Color("ffe650"), HORIZONTAL_ALIGNMENT_CENTER, true)
+	for i in 4:
+		p.picture("res://assets/face_%s.png" % Species.of(i).file, Rect2(70 + i * 218, 384, 206, 136))
+	p.text("+%d XP" % xp if xp > 0 else "Now you know every move", Rect2(40, 528, 920, 80), 60 if xp > 0 else 44, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+	var pick := Skins.ready() > 0
+	if pick:
+		p.button("skins", "PICK A PRIZE!", Rect2(200, 622, 600, 116), true, 58)
+	p.button("school_play", "PLAY", Rect2(120, 762, 450, 112), not pick, 56)
+	p.button("leave", "HOME", Rect2(590, 762, 290, 112), false, 46)

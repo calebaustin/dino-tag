@@ -11,8 +11,8 @@ const HIDE_TIME := 15.0
 const SEEKER_BOT := -9
 const HOME := Vector3(-1.0, 0, 12.8)          # where you stand on the home screen
 const STAGE := Vector3(3.4, 0, 11.9)          # where the dinos show off
-const VERSION := "2.0"
-const WITH_CONTROLS := ["home", "host", "wait", "joining", "rules", "pause"]      # screens with the controls card beside them
+const VERSION := "2.1"
+const WITH_CONTROLS := ["school_pause", "home", "host", "wait", "joining", "rules", "pause"]      # screens with the controls card beside them
 
 var phase: int = Phase.LOBBY
 var clock := 0.0
@@ -46,6 +46,7 @@ var skin_of := 0             # whose skins the skins page shows, and which one y
 var skin_look := 0
 var shelf := "skins"          # which tab of the locker is open
 var trial: Trial
+var school: School             # set while learning the moves
 var trial_map := 0
 var trial_sp := 0
 var trial_news := {}
@@ -138,7 +139,9 @@ func _ready() -> void:
 	player.menu_pressed.connect(_toggle_menu)
 	player.clicked.connect(_on_click)
 	player.cycle.connect(_cycle)
-	player.roared.connect(func(): _fx.rpc(my_id, "roar", player.dino.global_position))
+	player.roared.connect(func():
+		_fx.rpc(my_id, "roar", player.dino.global_position)
+		_quest("roar"))
 	pointer = Pointer.new()
 	player.cam.add_child(pointer)
 	multiplayer.peer_connected.connect(_peer_in)
@@ -318,6 +321,8 @@ func _make_dino(id: int) -> Dino:
 	d.set_species([Species.REX, Species.TRIKE, Species.RAPTOR, Species.PTERA][absi(id) % 4] if id < 0 and id != SEEKER_BOT else (Species.REX if id == SEEKER_BOT else Species.RAPTOR), false)
 	_spawn(d)
 	d.ability_used.connect(func(k: String): _fx.rpc(d.pid, k, d.global_position))
+	if d.pid == my_id:
+		d.ability_used.connect(func(k: String): _quest("flap" if k == "takeoff" else k))
 	d.stepped.connect(func():
 		var leafy: bool = land.covered(d.global_position)
 		d.leafy = leafy
@@ -386,6 +391,7 @@ func _reset() -> void:
 	Dino.DELAY = 0.1
 	_end_trial()
 	_end_race()
+	_end_school()
 	my_id = 1
 	phase = Phase.LOBBY
 	_use_map(Land.JUNGLE)
@@ -714,6 +720,7 @@ func _phase_changed() -> void:
 			if online and not _is_host() and page != "":      # leave explorers be
 				_go("wait")
 		Phase.HIDE:
+			_quest_round()
 			_close_menu()
 			for d in dinos.values():
 				if d.owned:
@@ -731,15 +738,139 @@ func _phase_changed() -> void:
 		Phase.RESULTS:
 			_end_race()
 			var won: bool = _did_win(my_id)
+			var quests_xp := got_xp
 			got_xp = 0
 			if in_it and stats.has(my_id):
 				got_xp = Skins.raced(stats[my_id].place, stats[my_id].of, stats[my_id].part) if winner == "race" else Skins.earned(stats[my_id], won, rivals)
-			in_it = false
 			Prefs.xp += got_xp
+			got_xp += quests_xp       # already added as they were finished
+			if in_it and stats.has(my_id):
+				_quest_over(won)
+				if args.has("auto"):
+					print("COUNTED %s, quests done %s" % [tally, [0, 1, 2, 3].map(Quests.done)])
+			in_it = false
 			Prefs.save()
 			sfx.ui("win" if won else "lose")
 			won_t = WON_SECS
 			_go("won")
+
+# ---------------------------------------------------------------- quests
+
+var quest_news := {"quests": [], "prizes": []}      # finished since the last time we showed them: [dino, name], [dino, prize]
+var tally := {}               # for tests: everything that counted
+var quest_sp := 0             # whose quests the page shows
+var quest_back := "home"
+var quest_as := [0.0, 0.0, 0.0, 0.0]        # seconds spent as each dino this round
+var quest_part := {}          # part seconds and metres, until there's a whole one
+var quest_tags := [0, 0, 0, 0]
+var quest_near := {}          # seekers close by
+var quest_at := Vector3.INF
+var ram_t := 0.0
+
+## Quests count in rounds, races and time trials, not while exploring.
+func _quest_on() -> bool:
+	return not halted and player.dino != null and (phase in [Phase.HIDE, Phase.SEEK, Phase.RACE] and in_it or trial != null and trial.running and not trial.done)
+
+func _quest(what: String, amount := 1, sp := -1) -> void:
+	if sp < 0:
+		if not _quest_on():
+			return
+		sp = player.dino.species
+	tally[what] = maxi(tally.get(what, 0), amount) if what.begins_with("best_") else tally.get(what, 0) + amount
+	var got := Quests.event(sp, what, amount)
+	if got.quests.is_empty():
+		return
+	got_xp += got.xp
+	for q in got.quests:
+		quest_news.quests.append([sp, q])
+	for x in got.prizes:
+		quest_news.prizes.append([sp, x])
+	player.cheer(sp, got.quests[0], got.prizes[0] if not got.prizes.is_empty() else [])
+	player.buzz(0.7, 0.25)
+	sfx.ui("medal")
+	Prefs.save()
+	if not got.prizes.is_empty():
+		_wear.rpc_id(1, Skins.look())
+
+func _quest_round() -> void:
+	got_xp = 0
+	quest_as = [0.0, 0.0, 0.0, 0.0]
+	quest_tags = [0, 0, 0, 0]
+	quest_near = {}
+	for sp in 4:
+		quest_part.erase("best_hide%d" % sp)
+
+## Adds up seconds and metres, and passes on the whole ones.
+func _quest_add(what: String, amount: float) -> void:
+	var k := what + str(player.dino.species)
+	quest_part[k] = quest_part.get(k, 0.0) + amount
+	if quest_part[k] >= 1.0:
+		_quest(what, int(quest_part[k]))
+		quest_part[k] = fmod(quest_part[k], 1.0)
+
+func _quest_tick(delta: float) -> void:
+	ram_t = maxf(0.0, ram_t - delta)
+	var me := player.dino
+	if me == null or not _quest_on():
+		quest_at = Vector3.INF
+		return
+	quest_as[me.species] += delta
+	if me.ramming():
+		ram_t = 0.8
+	var gone := me.global_position - quest_at if quest_at.is_finite() else Vector3.ZERO
+	quest_at = me.global_position
+	var flat := Vector2(gone.x, gone.z).length()
+	if flat > 0.0 and flat < 2.0 and me.frozen <= 0.0:         # more than that is being put somewhere, not moving
+		if me.flyer() and me.air:
+			_quest_add("fly", flat)
+		elif not me.air:
+			_quest_add("metres", flat)
+			if me.sprinting:
+				_quest_add("sprint", flat)
+			elif me.seen_speed > 0.4 and me.seen_speed < 2.4:
+				_quest_add("sneak", flat)
+	if me.flyer() and me.air:
+		_quest("best_height", int(me.global_position.y - land.ground(me.global_position.x, me.global_position.z)))
+	if phase == Phase.SEEK and not me.seeker:
+		_quest_add("hide", delta)
+		var k := "best_hide%d" % me.species
+		quest_part[k] = quest_part.get(k, 0.0) + delta
+		_quest("best_hide", int(quest_part[k]))
+		for d in dinos.values():        # close enough to catch you, and it walked right past
+			if not d.seeker:
+				continue
+			var far: float = d.global_position.distance_to(me.global_position)
+			if far < 4.5 and can_tag(d, me):
+				quest_near[d.pid] = me.species
+			elif far > 8.0 and quest_near.has(d.pid):
+				if quest_near[d.pid] == me.species:
+					_quest("close")
+				quest_near.erase(d.pid)
+
+## The end of a round or race counts for the dino you were most.
+func _quest_over(won: bool) -> void:
+	var sp := quest_as.find(quest_as.max())
+	Quests.last = race_sp if winner == "race" and game == Game.SAME else sp
+	if winner == "race":
+		if stats[my_id].part >= 1.0:
+			_quest("race", 1, race_sp if game == Game.SAME else sp)
+		if won:
+			_quest("racewin", 1, race_sp if game == Game.SAME else sp)
+	elif not seekers.has(my_id):
+		_quest("survive", 1, sp)
+
+## Shows what you earned before going on to the scores, if there's anything.
+func _after(to: String) -> void:
+	if quest_news.quests.is_empty():
+		_go(to)
+	else:
+		quest_next = to
+		_go("prize")
+var quest_next := "results"
+
+func _notification(what: int) -> void:       # taking the headset off, or closing the game, never loses a quest
+	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST, NOTIFICATION_APPLICATION_FOCUS_OUT] and player and (_playing() or trial):
+		Prefs.save()
 
 func _did_win(id: int) -> bool:
 	if winner == "race":
@@ -931,7 +1062,15 @@ func _tagged(by: int, to: int) -> void:
 	d.model.roar = 1.0
 	if d.owned:
 		d.frozen = 2.5
+	if by == my_id and dinos.has(my_id):
+		var sp: int = dinos[my_id].species
+		quest_tags[sp] += 1
+		_quest("tag")
+		_quest("best_tags", quest_tags[sp])
+		if ram_t > 0.0:
+			_quest("ramtag")
 	if to == my_id:
+		_quest("caught")
 		player.say("CAUGHT!\nNOW YOU SEEK", Species.RED, 2.6)
 		player.buzz(1.0, 0.5)
 		sfx.ui("tag", 0.7)
@@ -960,7 +1099,7 @@ func _rams(me: Dino, d: Dino) -> bool:
 func _my_tag(me: Dino, delta: float) -> void:
 	tag_t -= delta
 	nag_t -= delta
-	var practice := _roaming()
+	var practice := _roaming() or (school != null and school.now() == "tag" and page == "")
 	if not practice and (phase != Phase.SEEK or not me.seeker) or me.frozen > 0.0 or me.shift_t > 0.0 or tag_t > 0.0 or player.autoplay:
 		return
 	var reach: float = me.info().reach
@@ -980,6 +1119,8 @@ func _my_tag(me: Dino, delta: float) -> void:
 			player.say("PRACTICE TAG!\n%s" % (roster[d.pid].name if roster.has(d.pid) else d.info().name), Color("ffd23a"), 1.4)
 			player.buzz(0.8, 0.2)
 			_fx.rpc(d.pid, "practice", d.global_position)
+			if school:
+				school.did("tag")
 			return
 		if hit and can_tag(me, d):
 			tag_t = 0.25
@@ -1070,15 +1211,15 @@ func _host_tick(delta: float) -> void:
 # ---------------------------------------------------------------- every frame
 
 func _process(delta: float) -> void:
-	halted = not online and not args.has("auto") and _playing() and (page == "pause" or away)
-	player.can_move = (not halted and (trial == null or trial.running and page == "" and not away)) or player.testing
+	halted = not online and not args.has("auto") and _playing() and (page in ["pause", "quests", "road"] or away)
+	player.can_move = (not halted and (trial == null or trial.running and page == "" and not away) and (school == null or page == "")) or player.testing
 	if not halted:
 		clock = maxf(0.0, clock - delta)
 	shift_cd = maxf(0.0, shift_cd - delta)
 	if page == "won":
 		won_t -= delta
 		if won_t <= 0.0:
-			_go("results")
+			_after("results")
 	if net and net.hosting and page == "joining" and net.status == MultiplayerPeer.CONNECTION_CONNECTED:
 		_opened()
 	if join_wait > 0.0:
@@ -1106,6 +1247,7 @@ func _process(delta: float) -> void:
 		if d.owned and d.seeker and phase == Phase.HIDE:
 			d.frozen = 0.2
 	_charges()
+	_quest_tick(delta)
 	_trial_tick()
 	_race_tick(delta)
 	if online and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
@@ -1144,11 +1286,16 @@ func _charges() -> void:
 				var gap: Vector3 = o.global_position - d.global_position
 				if gap.length() < 1.9:
 					d.bumped[o.pid] = true
+					if d.pid == my_id:
+						_quest("bump")
 					gap.y = 0
 					_bump.rpc(o.pid, gap.normalized() * 8.0 + Vector3.UP * 5.0)
 
 func _cycle(by: int) -> void:
 	var d := player.dino
+	if school and school.now() != "swap":
+		player.say("CHANGING DINO COMES LATER", Color("ffb03a"), 1.2)
+		return
 	if trial:
 		player.say("THIS COURSE IS FOR THE %s" % d.info().name, Color("ffb03a"), 1.4)
 		return
@@ -1185,7 +1332,7 @@ func _hud() -> void:
 		ready_ = "%s IN %d" % [d.info().move, ceil(d.cooldown)]
 	player.watch.text = "%s\n%s" % [d.info().name, ready_]
 	player.watch.modulate = d.color.lightened(0.5) if d.in_round else Color.WHITE
-	player.hud.visible = _playing() or _roaming() or (trial != null and page == "")
+	player.hud.visible = _playing() or _roaming() or ((trial != null or school != null) and page == "")
 	if _roaming():
 		var back := "MENU BUTTON" if player.vr else "ESC"
 		var n := _people() - 1
@@ -1201,7 +1348,7 @@ func _hud() -> void:
 	var s := int(ceil(clock))
 	var note := ("COUNTING... HIDERS ARE HIDING" if d.seeker else "FIND A HIDING SPOT") if phase == Phase.HIDE else ("FIND THE GREEN DINOS" if d.seeker else "STAY HIDDEN")
 	if not player.vr:
-		note += "   |   " + d.info().name + ": " + ready_
+		note += "   |   " + ready_
 	var loud := 0 if d.noise < 0.02 else clampi(ceili(d.noise * 5.5), 1, 5)
 	var key := "%d %d %d %d %s" % [s, roster.size(), seekers.size(), loud, note]
 	if key != hud_key:
@@ -1217,6 +1364,7 @@ func _hud() -> void:
 # ---------------------------------------------------------------- menus
 
 func _go(to: String, note := "") -> void:
+	player.msg_t = 0.0        # no big words over a menu
 	page = to
 	var tip := note
 	if to in ["name", "code", "letters"] and note == "":
@@ -1233,9 +1381,14 @@ func _go(to: String, note := "") -> void:
 		"rules": Screens.rules(menu)
 		"maps": Screens.maps(menu, pick)
 		"skins": Screens.locker(menu, shelf, skin_of, skin_look)
+		"quests": Screens.quests(menu, quest_sp)
+		"road": Screens.road(menu, quest_sp)
+		"prize": Screens.prize(menu, quest_news)
 		"trials": Screens.trials(menu, trial_map, trial_sp)
 		"trial_done": Screens.trial_done(menu, trial_map, trial_sp, trial_news)
-		"trial_pause": Screens.menu(menu, "PAUSED", [["close", "KEEP GOING"], ["trial_again", "START OVER"], ["trial_list", "COURSES"], ["leave", "HOME"]], "", "%s  |  %s" % [Species.of(trial_sp).name, Land.NAMES[trial_map]])
+		"trial_pause": Screens.menu(menu, "PAUSED", [["close", "KEEP GOING"], ["trial_again", "START OVER"], ["quests", "QUESTS"], ["trial_list", "COURSES"], ["leave", "HOME"]], "", "%s  |  %s" % [Species.of(trial_sp).name, Land.NAMES[trial_map]])
+		"school_pause": Screens.menu(menu, "PAUSED", [["close", "KEEP GOING"], ["school_skip", "SKIP THIS ONE"], ["leave", "HOME"]], "", "DINO SCHOOL  |  %d of %d" % [school.step + 1, School.LESSONS.size()])
+		"school_done": Screens.graduated(menu, school_xp)
 		"online": Screens.online(menu, place_state, tip)
 		"letters": Screens.letters(menu, typed, tip)
 		"host", "wait": _lobby(tip)
@@ -1247,7 +1400,7 @@ func _go(to: String, note := "") -> void:
 		"code": Screens.code(menu, typed, tip)
 		"joining": Screens.connecting(menu, join_name, "Trying again..." if join_tries < 2 else "This takes a few seconds")
 		"pause":
-			Screens.menu(menu, "MENU", [["close", "BACK TO GAME"]] + ([["voice", "TEAM VOICE: " + Prefs.voice_name()]] if online else []) + [["leave", "LEAVE GAME"]], "The round keeps going while this is open" if online else "The round waits for you")
+			Screens.menu(menu, "MENU", [["close", "BACK TO GAME"]] + ([["voice", "TEAM VOICE: " + Prefs.voice_name()]] if online else []) + [["quests", "QUESTS"], ["leave", "LEAVE GAME"]], "The round keeps going while this is open" if online else "The round waits for you")
 		"won":
 			if winner == "race":
 				Screens.race_won(menu, _race_rows(), stats[my_id].get("place", 0) if stats.has(my_id) else 0)
@@ -1445,10 +1598,14 @@ func _place_menu() -> void:
 
 func _toggle_menu() -> void:
 	if player.menu_open:
-		if page in ["pause", "wait", "host", "trial_pause"]:
+		if page in ["quests", "road"] and quest_back in ["pause", "trial_pause"]:
+			_close_menu()
+		elif page in ["pause", "wait", "host", "trial_pause", "school_pause"]:
 			_close_menu()
 		else:
 			_place_menu()
+	elif school:
+		_go("school_pause")
 	elif trial:
 		_go("trial_pause")
 	elif phase == Phase.RESULTS:
@@ -1504,6 +1661,17 @@ func _press(id: String) -> void:
 			_wear.rpc_id(1, Skins.look())
 		Screens.locker(menu, shelf, skin_of, skin_look)
 		return
+	if id.begins_with("quest_of:"):
+		quest_sp = clampi(int(id.trim_prefix("quest_of:")), 0, 3)
+		_go(page)
+		return
+	if id.begins_with("own:"):        # put on something you've earned, or take it off
+		var bits := id.split(":")
+		if bits.size() == 4 and (bits[2] == "skins" or Skins.KINDS.has(bits[2])):
+			Quests.wear(clampi(int(bits[1]), 0, 3), [bits[2], int(bits[3])])
+			_wear.rpc_id(1, Skins.look())
+			_go(page)
+		return
 	if id.begins_with("tab:"):
 		shelf = id.trim_prefix("tab:")
 		skin_look = Prefs.worn[skin_of] if shelf == "skins" else Prefs.use[shelf]
@@ -1550,6 +1718,13 @@ func _press(id: String) -> void:
 			else:
 				_go(id)
 		"trials": _go(id)
+		"school": _start_school()
+		"school_skip":
+			_close_menu()
+			school.skip()
+		"school_play":
+			_reset()
+			_go("solo")
 		"trial_go": _start_trial()
 		"trial_again":
 			if trial:
@@ -1568,6 +1743,18 @@ func _press(id: String) -> void:
 				_meet(typed)
 			else:
 				_go("letters", "A code is five letters")
+		"quests":
+			if not page in ["road", "quests"]:
+				quest_back = page
+				quest_sp = skin_of if page == "skins" else player.dino.species if player.dino and page != "home" else quest_sp
+				if page == "skins":
+					VRPanel.theme_pick(Prefs.use.theme)
+			_go("quests")
+		"quests_no": _go(quest_back)
+		"road": _go("road")
+		"prize_ok":
+			quest_news = {"quests": [], "prizes": []}
+			_go(quest_next)
 		"maps":
 			maps_back = page
 			_go("maps")
@@ -1631,10 +1818,19 @@ func _press(id: String) -> void:
 				_sync_dinos()
 				Prefs.save()
 			_go(name_back)
-		"set_ring", "set_turn", "set_comfort", "set_mouse", "set_full":
+		"set_ring", "set_turn", "set_comfort", "set_mouse", "set_full", "set_sound", "set_stick", "set_buzz":
 			match id:
 				"set_ring": Prefs.ring = not Prefs.ring
 				"set_turn": Prefs.smooth_turn = not Prefs.smooth_turn
+				"set_sound":
+					Prefs.loud = posmod(Prefs.loud - 1, 5)
+					Sfx.set_loud()
+				"set_stick":
+					Prefs.lefty = not Prefs.lefty
+					Screens.controls(card, player.vr)
+				"set_buzz":
+					Prefs.rumble = not Prefs.rumble
+					player.buzz()
 				"set_comfort": Prefs.comfort = not Prefs.comfort
 				"set_mouse": Prefs.mouse = Prefs.mouse + 0.25 if Prefs.mouse < 1.9 else 0.5
 				"set_full":
@@ -1705,6 +1901,39 @@ func _locker() -> void:
 	VRPanel.theme_pick(skin_look if shelf == "theme" else Prefs.use.theme)
 	Screens.locker(menu, shelf, skin_of, skin_look)
 
+# ---------------------------------------------------------------- Dino School
+
+var school_xp := 0
+
+func _start_school() -> void:
+	if online or moving:
+		return
+	_reset()
+	school = School.new()
+	add_child(school)
+	school.finished.connect(_school_over)
+	school.begin(self)
+	_close_menu()
+	hud_key = ""
+
+func _end_school() -> void:
+	if school:
+		school.queue_free()
+		school = null
+	if pointer:
+		pointer.visible = false
+
+func _school_over() -> void:
+	_end_school()
+	_drop(School.DUMMY)
+	_sync_dinos()
+	school_xp = 0 if Prefs.schooled else School.XP
+	Prefs.xp += school_xp
+	Prefs.schooled = true
+	Prefs.save()
+	sfx.ui("win")
+	_go("school_done")
+
 # ---------------------------------------------------------------- time trials
 
 func _start_trial() -> void:
@@ -1729,11 +1958,13 @@ func _start_trial() -> void:
 		sfx.ui("ring", 0.9 + 0.25 * i / of)
 		if trial.sp == Species.TRIKE:
 			sfx.at("smash", player.dino.global_position, 1.0, 2.0)
+		_quest("gate", 1, trial.sp)
 		player.buzz(0.6, 0.12))
 	trial.finished.connect(_trial_over)
 	_line_up()
 
 func _line_up() -> void:
+	_quest_round()
 	var d := player.dino
 	d.set_species(trial.sp, false)
 	d.halt()
@@ -1768,13 +1999,17 @@ func _end_trial() -> void:
 func _trial_over(secs: float) -> void:
 	var got := trial.keep(secs)
 	trial_news = {"time": secs, "medal": got[1], "new": got[2], "xp": got[3], "best": Prefs.times[Trial.key(trial.map, trial.sp)]}
-	got_xp = got[3]
+	got_xp += got[3]
+	_quest("trial", 1, trial.sp)
+	if got[1] > 0:
+		_quest("medal", 1, trial.sp)
+	trial_news.xp = got_xp
 	sfx.ui("medal" if got[1] > 0 else "win")
 	player.buzz(1.0, 0.4)
 	if not args.has("trialtest"):
 		get_tree().create_timer(0.8).timeout.connect(func():
 			if trial and trial.done:
-				_go("trial_done"))
+				_after("trial_done"))
 
 # ---------------------------------------------------------------- racing
 
@@ -1829,6 +2064,7 @@ func _line_up_race() -> void:
 		elif d.pid < 0:
 			d.set_species([Species.RAPTOR, Species.PTERA, Species.REX, Species.TRIKE][randi() % 4], false)
 		_spawn(d)
+	_quest_round()
 	in_it = way.size() > 1 and stats.has(my_id) and player.dino != null
 	if way.is_empty():
 		return
@@ -1845,6 +2081,7 @@ func _line_up_race() -> void:
 				if not t.wild and t.sp == Species.TRIKE:
 					sfx.at("smash", player.dino.global_position, 1.0, 2.0)
 				player.buzz(0.6, 0.12)
+				_quest("gate", 1, player.dino.species)
 				if t.laps > 1 and i < of and i % way.size() == 0:
 					player.say("LAST LAP!" if i / way.size() == t.laps - 1 else "LAP %d" % (i / way.size() + 1), Color("ffd23a"), 1.6)
 				_gate.rpc_id(1, i, race_t))
@@ -2108,6 +2345,10 @@ func _test_args() -> void:
 		_tour()
 	elif args.has("trialtest"):
 		_trial_test()
+	elif args.has("school"):
+		_school_test()
+	elif args.has("quests"):
+		_quest_test()
 	elif args.has("buttons"):
 		_button_test()
 	elif args.has("pages"):
@@ -3016,9 +3257,12 @@ func _skin_test() -> void:
 	Prefs.xp = 0
 	Prefs.skins = [0, 0, 0, 0]
 	Prefs.worn = [0, 0, 0, 0]
+	Prefs.quests = Quests.fresh()
+	Prefs.gift = 0
 	ok = ok and Skins.ready() == 0 and not Skins.unlock(0, 1)
 	Prefs.xp = 100
 	ok = ok and Skins.ready() == 1 and Skins.unlock(0, 4) and Prefs.worn[0] == 4 and not Skins.unlock(1, 1) and not Skins.unlock(0, 4)
+	Prefs.gift = 40        # as if from before quests
 	Prefs.xp = 999999
 	for sp in 4:
 		for k in range(1, 6):
@@ -3029,6 +3273,7 @@ func _skin_test() -> void:
 		for k in range(1, Skins.KINDS[kind].size()):
 			ok = ok and Skins.take(kind, k) and not Skins.take(kind, k) and Prefs.use[kind] == k
 	ok = ok and Skins.ready() == 0 and Skins.count() == 49
+	Prefs.gift = 0
 	Prefs.have = {"wear": 0, "call": 0, "theme": 0, "badge": 0}
 	Prefs.use = {"wear": 0, "call": 0, "theme": 0, "badge": 0}
 	ok = ok and Skins.clean([9, -4, "x", 2, 77, 3, 1]) == [5, 0, 0, 2, 8, 3, 1] and Skins.clean("no") == [0, 0, 0, 0, 0, 0, 0]
@@ -3213,6 +3458,316 @@ func _relay_test() -> void:
 				far.append("%d:%d" % [id, dinos[id].snaps.size()])
 		print("[%d] page=%s phase=%s people=%d snaps=%s note=%s" % [my_id, page, Phase.keys()[phase], _people(), far, join_note])
 
+## --school (or --school=folder, with a window) does every lesson with real key presses, then checks the new settings.
+func _school_test() -> void:
+	var bad := []
+	var ok := func(what: String, yes: bool):
+		if not yes:
+			bad.append(what)
+	var shots: bool = args.school != "1"
+	var key := func(k: Key, down: bool):
+		var e := InputEventKey.new()
+		e.physical_keycode = k
+		e.keycode = k
+		e.pressed = down
+		Input.parse_input_event(e)
+	var until := func(done: Callable, secs: float):       # game time, so it can run faster than real time
+		var t := 0.0
+		while not done.call() and t < secs:
+			await get_tree().process_frame
+			t += get_process_delta_time()
+		return done.call()
+	player.testing = true
+	Prefs.xp = 0
+	Prefs.schooled = false
+	Prefs.gift = 0
+	await get_tree().create_timer(0.6).timeout
+	_go("home")
+	await get_tree().create_timer(0.4).timeout
+	if shots:
+		await _snap(args.school + "/home_new.png")
+	ok.call("new players are offered school", menu.root.find_children("*", "Button", true, false).any(func(b): return b.get_meta("id") == "school"))
+	_press("rules")
+	await get_tree().create_timer(0.4).timeout
+	if shots:
+		await _snap(args.school + "/help.png")
+	_press("school")
+	ok.call("it starts", school != null and page == "")
+	for i in School.LESSONS.size():
+		var what: String = School.LESSONS[i][0]
+		await until.call(func(): return school.step == i and player.dino.shift_t <= 0.0 and player.dino.is_on_floor(), 6.0)
+		if not (school and school.step == i):
+			bad.append("never reached " + what)
+			break
+		if shots:
+			await get_tree().create_timer(0.3).timeout
+			await _snap(args.school + "/%02d_%s.png" % [i, what])
+		if i == 1:
+			_cycle(1)
+			ok.call("changing dino waits its turn", player.dino.species == 0)
+			_toggle_menu()
+			ok.call("it can be paused", page == "school_pause")
+			if shots:
+				await get_tree().create_timer(0.4).timeout
+				await _snap(args.school + "/pause.png")
+			_toggle_menu()
+			ok.call("and carried on", page == "" and school.step == 1)
+		var done := func(): return school == null or school.rest > 0.0 or school.step > i
+		var turn := func(at: Vector3):
+			var d := at - player.dino.global_position
+			player.rotation.y = atan2(-d.x, -d.z)
+		match what:
+			"move", "sneak", "sprint":
+				player.rotation.y += 2.4 if what != "move" else 0.0
+				if what == "sneak":
+					key.call(KEY_SHIFT, true)
+				player.special = what == "sprint"
+				key.call(KEY_W, true)
+				var t := 0
+				while not done.call() and t < 900:
+					t += 1
+					if t % 90 == 0:
+						player.rotation.y += 1.9        # turn away from whatever is in the way
+					await get_tree().process_frame
+				key.call(KEY_W, false)
+				key.call(KEY_SHIFT, false)
+				player.special = false
+			"jump": key.call(KEY_SPACE, true)
+			"roar": key.call(KEY_R, true)
+			"swap": key.call(KEY_E, true)
+			"charge": player._ability(1)
+			"lunge":
+				player.special = true
+				await get_tree().create_timer(0.9).timeout
+				player.special = false
+			"fly":
+				get_tree().create_timer(2.0).timeout.connect(func():
+					print("after 2 s of Space: %.1f m up, wings %.2f, key held %s" % [player.dino.global_position.y, player.dino.stamina, Input.is_physical_key_pressed(KEY_SPACE)]))
+				key.call(KEY_SPACE, true)
+			"hide":
+				player.special = false
+				for k in 40:
+					if done.call() or land.covered(player.dino.global_position):
+						break
+					turn.call(school._leaves(player.dino.global_position))
+					key.call(KEY_W, true)
+					await get_tree().create_timer(0.15).timeout
+				key.call(KEY_W, false)
+			"tag":
+				ok.call("someone to tag", dinos.has(School.DUMMY))
+				if not dinos.has(School.DUMMY):
+					break
+				var from := player.dino.global_position
+				player.dino.global_position = dinos[School.DUMMY].global_position + (from - dinos[School.DUMMY].global_position).normalized() * 1.5
+				turn.call(dinos[School.DUMMY].global_position)
+				await get_tree().create_timer(0.3).timeout
+				player.swipe()
+		if not await until.call(done, 9.0):
+			bad.append("%s was never finished (%.1f)" % [what, school.got if school else -1.0])
+			school.skip()
+		for k in [KEY_SPACE, KEY_R, KEY_E]:
+			key.call(k, false)
+	await until.call(func(): return page == "school_done", 4.0)
+	ok.call("it ends", page == "school_done" and school == null and not roster.has(School.DUMMY))
+	ok.call("XP and a free pick", Prefs.xp == 100 and Skins.ready() == 1 and Prefs.schooled)
+	await get_tree().create_timer(0.4).timeout
+	if shots:
+		await _snap(args.school + "/done.png")
+	_press("school")
+	for i in School.LESSONS.size():
+		_toggle_menu()
+		_press("school_skip")
+	ok.call("skipping works, and XP comes once", page == "school_done" and Prefs.xp == 100 and school_xp == 0)
+	_press("school_play")
+	ok.call("on to a game", page == "solo" and roster.size() == 1)
+	_press("solo_hide")
+	ok.call("a normal round starts", phase == Phase.HIDE and roster.size() == Prefs.dome + 1)
+	_leave()
+	# settings
+	_go("options")
+	Prefs.loud = 4
+	Sfx.set_loud()
+	var bus := AudioServer.get_bus_index("Game")
+	_press("set_sound")
+	ok.call("sounds get quieter", bus > 0 and Prefs.loud == 3 and AudioServer.get_bus_volume_db(bus) < -1.0 and sfx.flat.bus == "Game" and sfx.pool[0].bus == "Game")
+	for i in 3:
+		_press("set_sound")
+	ok.call("and off, but not your friends' voices", Prefs.loud == 0 and AudioServer.is_bus_mute(bus) and not AudioServer.is_bus_mute(0))
+	_press("set_sound")
+	ok.call("and back", Prefs.loud == 4 and not AudioServer.is_bus_mute(bus))
+	_press("set_stick")
+	_press("set_buzz")
+	ok.call("stick and rumble", Prefs.lefty and not Prefs.rumble and player.stick(0) == player.hands[1] and player.stick(1) == player.hands[0])
+	for pc in [true, false]:
+		Screens.pc = pc
+		_go("options")
+		await get_tree().create_timer(0.4).timeout
+		if shots:
+			await _snap(args.school + "/settings_%s.png" % ("pc" if pc else "vr"))
+	Screens.controls(card, true)
+	_go("home")
+	await get_tree().create_timer(0.4).timeout
+	if shots:
+		await _snap(args.school + "/card_swapped.png")
+	for b in bad:
+		print("  WRONG: ", b)
+	print("SCHOOL ", "PASS" if bad.is_empty() else "FAIL")
+	get_tree().quit()
+
+## --quests (or --quests=folder, with a window) checks the quest books, the prizes, old saves and what counts, and pictures the pages.
+func _quest_test() -> void:
+	var bad := []
+	var ok := func(what: String, yes: bool):
+		if not yes:
+			bad.append(what)
+	var blank := func():
+		Prefs.quests = Quests.fresh()
+		Prefs.gift = 0
+		Prefs.xp = 0
+		Prefs.skins = [0, 0, 0, 0]
+		Prefs.worn = [0, 0, 0, 0]
+		Prefs.have = {"wear": 0, "call": 0, "theme": 0, "badge": 0}
+		Prefs.use = {"wear": 0, "call": 0, "theme": 0, "badge": 0}
+	blank.call()
+	await get_tree().create_timer(0.5).timeout
+	# the roads
+	var seen := []
+	for sp in 4:
+		ok.call("16 quests and 10 prizes", Quests.ALL[sp].size() == Quests.STEPS[-1] and Quests.ROADS[sp].size() == 10)
+		for k in range(1, 6):
+			ok.call("every skin is on its dino's road", ["skins", k] in Quests.ROADS[sp])
+		for x in Quests.ROADS[sp]:
+			if x[0] != "skins":
+				ok.call("no prize twice", not x in seen)
+				seen.append(x)
+		for q in Quests.ALL[sp]:
+			ok.call("picture for " + q[2], ResourceLoader.exists("res://assets/ui_%s.svg" % Quests.ICONS.get(q[2], "none")))
+	ok.call("roads and level picks make everything", seen.size() + 20 + Skins.PICKS.size() == Skins.total())
+	# one quest
+	ok.call("three to begin with", Quests.book(0).now.size() == 3 and Quests.done(0) == 0)
+	Quests.event(0, "metres", 500)
+	ok.call("a quest that isn't handed out yet doesn't count", Quests.book(0).now.all(func(q): return q[1] == 0))
+	var got := Quests.event(0, "tag", 2)
+	ok.call("a finished quest gives a prize and a new quest", got.quests.size() == 1 and got.prizes == [["skins", 1]] and Skins.owned(0, 1) and Quests.book(0).now.size() == 3 and Prefs.xp == Quests.XP)
+	ok.call("only for that dino", Quests.done(1) == 0 and not Skins.owned(1, 1))
+	ok.call("a prize isn't also a free pick", Skins.ready() == 0)
+	# picking something early gives the pick back when the road reaches it
+	Prefs.xp = 100
+	ok.call("level 2 gives a pick", Skins.ready() == 1 and Skins.take("wear", 3) and Skins.ready() == 0)
+	got = Quests.event(0, "sprint", 100)
+	ok.call("pick given back", got.prizes == [["pick", 0]] and Skins.ready() == 1)
+	# all of it
+	for sp in 4:
+		for i in 40:
+			for q in Quests.book(sp).now.duplicate():
+				Quests.event(sp, Quests.ALL[sp][q[0]][2], Quests.ALL[sp][q[0]][1])
+		ok.call("every quest can be finished", Quests.done(sp) == 16 and Quests.earned(sp) == 10 and Quests.book(sp).now.is_empty())
+	Prefs.xp = 999999
+	for k in range(1, 9):
+		Skins.take("theme", k)
+	Skins.take("badge", 3)
+	ok.call("everything can be unlocked, exactly", Skins.count() == 49 and Skins.ready() == 0)
+	# saves
+	blank.call()
+	Quests.event(2, "hide", 60)
+	Quests.event(2, "flap", 12)
+	var was: Array = Prefs.quests.duplicate(true)
+	ok.call("a save comes back the same", Quests.clean(was) == was)
+	ok.call("a damaged save still has quests", Quests.clean([3, {"seen": [99, 1, 1, "x"], "now": [[1, 999], [5, 1], "no"]}, null, {}])[1] == {"seen": [1], "now": [[1, 59]]} and Quests.clean("junk") == Quests.fresh())
+	ok.call("nobody loses old picks", maxi(0, 8 - 1 - Skins.picks(8)) + Skins.picks(8) == 7)
+	# what counts in the game
+	blank.call()
+	_quest("roar")
+	ok.call("nothing counts on the home screen", Quests.book(0).now.all(func(q): return q[1] == 0))
+	Prefs.dome = 4
+	game = Game.TAG
+	args.hide = "1"
+	_solo(false)
+	await get_tree().create_timer(2.5).timeout
+	var me := player.dino
+	me.set_species(0, false)
+	for i in 5:
+		player.roared.emit()
+	await get_tree().create_timer(2.0).timeout
+	var hid: Array = Quests.book(0).now.filter(func(q): return Quests.ALL[0][q[0]][2] == "hide")
+	ok.call("hiding counts seconds", phase == Phase.SEEK and (seekers.has(my_id) or hid[0][1] >= 1))
+	# caught, then catch someone while charging
+	_go("pause")
+	_press("quests")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok.call("a solo round waits while you read your quests", halted and quest_back == "pause")
+	_press("quests_no")
+	_press("close")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok.call("and carries on after", not halted and page == "")
+	seekers[my_id] = true
+	_push()
+	me.set_species(1, false)
+	var prey: Dino = dinos[-1]
+	for d in dinos.values():
+		d.set_process(false)
+	seekers.erase(-1)
+	prey.global_position = me.global_position + Vector3(1, 0, 0)
+	ram_t = 1.0
+	Prefs.quests[1] = {"seen": [0, 3, 12], "now": [[0, 0], [3, 0], [12, 0]]}
+	me.frozen = 0.0
+	_do_tag(my_id, -1)
+	ok.call("a charging tag counts twice over", Quests.book(1).now == [[0, 0], [3, 1], [12, 1]])
+	me.ability_used.emit("charge")
+	ok.call("charges count", Quests.book(1).now[0] == [0, 1])
+	_quest("charge", 4)
+	ok.call("news is kept for the prize page", quest_news.quests.size() == 1 and quest_news.prizes == [[1, ["skins", 2]]] and player.toast_t > 3.0)
+	await get_tree().create_timer(0.3).timeout
+	if args.quests != "1":
+		await _snap(args.quests + "/toast.png")
+	_finish("hiders")
+	won_t = 0.05
+	await get_tree().create_timer(0.4).timeout
+	ok.call("prize page comes before the scores", page == "prize")
+	if args.quests != "1":
+		await _snap(args.quests + "/prize.png")
+	_press("own:1:skins:2")
+	ok.call("USE IT puts it on", Prefs.worn[1] == 2 and page == "prize")
+	_press("prize_ok")
+	ok.call("then the scores", page == "results" and quest_news.quests.is_empty())
+	_press("skins")
+	_press("quests")
+	ok.call("locker leads to quests and back", page == "quests")
+	_press("quests_no")
+	ok.call("back to the locker", page == "skins")
+	_press("skins_no")
+	_leave()
+	_go("home")
+	_press("quests")
+	for x in [["quests", 0], ["road", 1], ["road", 0]]:
+		quest_sp = x[1]
+		_press(x[0])
+		await get_tree().create_timer(0.4).timeout
+		if args.quests != "1":
+			await _snap(args.quests + "/%s%d.png" % x)
+	quest_news = {"quests": [[3, "Lunge 10 times"]], "prizes": []}
+	quest_next = "home"
+	_go("prize")
+	await get_tree().create_timer(0.4).timeout
+	if args.quests != "1":
+		await _snap(args.quests + "/prize_none.png")
+	for sp in 4:
+		for i in 30:
+			for q in Quests.book(sp).now.duplicate():
+				Quests.event(sp, Quests.ALL[sp][q[0]][2], Quests.ALL[sp][q[0]][1])
+	quest_news = {"quests": [[3, "Tag 20 dinos"], [3, "Tag 3 dinos in one round"], [1, "Win a race"]], "prizes": [[3, ["badge", 5]], [3, ["skins", 4]], [1, ["wear", 1]]]}
+	for x in ["prize", "quests", "road"]:
+		_go(x)
+		await get_tree().create_timer(0.4).timeout
+		if args.quests != "1":
+			await _snap(args.quests + "/all_%s.png" % x)
+	for b in bad:
+		print("  WRONG: ", b)
+	print("QUESTS ", "PASS" if bad.is_empty() else "FAIL")
+	get_tree().quit()
+
 ## --buttons presses the menus' buttons for real and checks they do their job, and that no button hides behind another.
 func _button_test() -> void:
 	Prefs.saving = false
@@ -3241,7 +3796,7 @@ func _button_test() -> void:
 	_go("home")
 	await tap.call("prize", func(): return page == "skins")
 	await tap.call("skins_no", func(): return page == "home")
-	for x in [["rules", "rules"], ["options", "options"], ["trials", "trials"], ["join", "join"]]:
+	for x in [["quests", "quests"], ["rules", "rules"], ["options", "options"], ["trials", "trials"], ["join", "join"]]:
 		await tap.call(x[0], func(): return page == x[1])
 		look.call()
 		_leave() if page == "join" else _go("home")

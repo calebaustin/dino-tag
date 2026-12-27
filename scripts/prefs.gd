@@ -20,9 +20,15 @@ static var skins := [0, 0, 0, 0]   # unlocked skins for each dino, one bit each
 static var worn := [0, 0, 0, 0]    # the skin each dino wears
 static var have := {"wear": 0, "call": 0, "theme": 0, "badge": 0}      # unlocked, one bit each
 static var use := {"wear": 0, "call": 0, "theme": 0, "badge": 0}       # chosen
+static var quests := Quests.fresh()      # each dino's quests, see Quests.book
+static var gift := 0           # free picks kept from before quests, when every level gave one
 static var times := {}         # "map_dino" -> best time round that course
 static var medals := {}        # "map_dino" -> best medal, 1 bronze to 3 gold
 static var last_host := ""     # where the last game was, so it's tried first
+static var loud := 4           # game sounds, 0 to 4. Voices keep their own loudness
+static var lefty := false      # run with the right stick and turn with the left
+static var rumble := true
+static var schooled := false   # finished Dino School, so its XP is only given once
 static var saving := true
 
 static func load_all() -> void:
@@ -33,6 +39,10 @@ static func load_all() -> void:
 	smooth_turn = bool(c.get_value("game", "smooth_turn", false))
 	comfort = bool(c.get_value("game", "comfort", true))
 	mouse = clampf(float(c.get_value("game", "mouse", 1.0)), 0.25, 3.0)
+	loud = clampi(int(c.get_value("game", "loud", 4)), 0, 4)
+	lefty = bool(c.get_value("game", "lefty", false))
+	rumble = bool(c.get_value("game", "rumble", true))
+	schooled = bool(c.get_value("you", "schooled", false))
 	full = bool(c.get_value("game", "full", true))
 	dome = clampi(int(c.get_value("game", "dome", 4)), 2, 6)
 	map = clampi(int(c.get_value("game", "place", 0)), 0, Land.RANDOM)
@@ -49,6 +59,12 @@ static func load_all() -> void:
 		use[k] = clampi(int(c.get_value("using", k, 0)), 0, n - 1)
 		if not Skins.has(k, use[k]):
 			use[k] = 0
+	quests = Quests.clean(c.get_value("quests", "book", []))
+	if c.has_section_key("quests", "gift"):
+		gift = clampi(int(c.get_value("quests", "gift", 0)), 0, 49)
+	else:
+		var lv := Skins.level(xp)
+		gift = maxi(0, lv - 1 - Skins.picks(lv))
 	times = _numbers(c.get_value("trials", "times", {}))
 	medals = _numbers(c.get_value("trials", "medals", {}))
 	for i in 4:
@@ -77,6 +93,10 @@ static func save() -> void:
 	var c := ConfigFile.new()
 	c.set_value("you", "name", player_name)
 	c.set_value("you", "xp", xp)
+	c.set_value("you", "schooled", schooled)
+	c.set_value("game", "loud", loud)
+	c.set_value("game", "lefty", lefty)
+	c.set_value("game", "rumble", rumble)
 	if age != "":
 		c.set_value("you", "age", age)
 	c.set_value("game", "voice_picked", voice_picked)
@@ -85,6 +105,8 @@ static func save() -> void:
 	for k in have:
 		c.set_value("unlocked", k, have[k])
 		c.set_value("using", k, use[k])
+	c.set_value("quests", "book", quests)
+	c.set_value("quests", "gift", gift)
 	c.set_value("trials", "times", times)
 	c.set_value("trials", "medals", medals)
 	c.set_value("game", "place", map)

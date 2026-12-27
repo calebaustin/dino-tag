@@ -33,6 +33,9 @@ func _one(c: Vector2, s: float, labels: Array) -> void:
 		var al := HORIZONTAL_ALIGNMENT_LEFT if s > 0 else HORIZONTAL_ALIGNMENT_RIGHT
 		for k in 2:
 			var t := Vector2(tx, y + 16 + k * 29)
-			draw_string_outline(f, t, l[k], al, 165, [22, 25][k], 9, VRPanel.INK)
-			draw_string(f, t, l[k], al, 165, [22, 25][k], [Color("ffe650"), Color.WHITE][k])
+			var s2: String = l[k]
+			if k == 1 and Prefs.lefty and l[0] == "STICK":
+				s2 = "Turn" if s < 0 else "Run"
+			draw_string_outline(f, t, s2, al, 165, [22, 25][k], 9, VRPanel.INK)
+			draw_string(f, t, s2, al, 165, [22, 25][k], [Color("ffe650"), Color.WHITE][k])
 		y += 72

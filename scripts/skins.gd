@@ -1,6 +1,7 @@
 class_name Skins
 extends RefCounted
-## Experience, levels, and everything they unlock: skins, things to wear, roars, menu themes and badges. Each level is worth one of your choice.
+## Experience, levels, and the locker: skins, things to wear, roars, menu themes and badges. Each dino's quests earn most of it (see Quests);
+## some levels add a free pick, which can be anything.
 const NAMES := ["PLAIN", "CAMO", "STARS", "LIGHTNING", "POOP", "DINO TRACKS"]
 const FILES := ["", "camo", "stars", "lightning", "poop", "tracks"]
 const WEAR := ["NOTHING", "PARTY HAT", "CROWN", "GOGGLES", "SCARF", "TOP HAT", "BOW TIE", "HEADPHONES", "PROPELLER CAP"]
@@ -11,6 +12,7 @@ const BADGES := ["NO BADGE", "HATCHLING", "CLAW", "FOSSIL", "VOLCANO", "GOLDEN R
 const BADGE_FILES := ["", "egg", "claw", "fossil", "volcano", "rex"]
 const KINDS := {"wear": WEAR, "call": CALLS, "theme": THEMES, "badge": BADGES}
 const TOP := 50
+const PICKS := [2, 5, 9, 14, 20, 26, 33, 41, 50]      # levels that come with a free pick; with the four roads that makes everything
 const TILE := [1.9, 2.4, 1.9, 3.4]       # metres of dino that one repeat of the pattern covers
 const TILE_FP := [0.5, 0.55, 0.5, 0.6]   # the same for your own claws, seen up close
 const SHADE := 0.46                      # how dark the pattern is; 1 would hide it
@@ -65,7 +67,17 @@ static func total() -> int:
 
 ## How many things you may unlock right now.
 static func ready() -> int:
-	return clampi(level(Prefs.xp) - 1 - count(), 0, total() - count())
+	return clampi(Prefs.gift + picks(level(Prefs.xp)) + Quests.all_earned() - count(), 0, total() - count())
+
+static func picks(lv: int) -> int:
+	return PICKS.filter(func(l): return lv >= l).size()
+
+## The next level with a free pick, or 0.
+static func next_pick() -> int:
+	for l in PICKS:
+		if l > level(Prefs.xp):
+			return l
+	return 0
 
 static func take(kind: String, k: int) -> bool:
 	if has(kind, k) or ready() < 1:

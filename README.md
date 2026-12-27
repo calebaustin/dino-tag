@@ -44,12 +44,17 @@ The host picks a race instead of **Hide & seek** in the lobby. On your own, it's
 ## Time trials
 Race the clock alone: a course for every dino on every map, with bronze, silver and gold times. Your best run comes back as a ghost to beat.
 
-## Levels and the locker
-- Everything earns XP: hiding longer, never being found, catching dinos, finishing races and beating other racers, and new medals in time trials.
-- **There are 50 levels, and each one unlocks something you choose:** skins for each dino, hats and other things to wear, funny roars, menu themes and badges.
+## New here? Dino School
+Press **Help**, then **Dino School**. Eleven tiny lessons have you run, sneak, charge, lunge, fly, hide and tag, and you can skip any of them. The first time you finish, you get enough XP for a free prize.
+
+## Quests and the locker
+- **Every dino has its own quests**, three at a time and 16 in all: "Hide for 5 minutes", "Tag 20 dinos", "Crash into 15 walls". They only count while you're that dino, in rounds, races and time trials. Finish one and the next takes its place.
+- **Each dino has ten prizes to earn:** its five skins, plus hats, funny roars and a badge. All the quests can be done alone with CPU dinos.
+- Playing also earns XP, for hiding longer, catching dinos, races, medals and quests. There are 50 levels, and some of them give you a free pick of anything in the locker, menu themes included.
+- Anything you unlocked in an earlier version is still yours.
 - What you wear shows in the lobby, in races, on the winner screen and when you're a seeker. It's hidden while you hide, so it never gives you away.
 - Skins are a darker shade of your dino's own colour, so green still means hiding and red still means seeking.
-- Levels are saved on each headset or PC.
+- Quests and levels are saved on each headset or PC.
 
 ![The skins menu](docs/skins.jpg)
 
