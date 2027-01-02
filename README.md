@@ -1,29 +1,30 @@
-<p align="center"><img src="docs/logo.png" width="420" alt="Dino Tag"></p>
+<p align="center"><img src="docs/logo.png" width="420" alt="Dino Tag +"></p>
 
-Hide-and-seek tag and races with dinosaurs, on four maps: a jungle, a volcano, a frozen valley and a giant bedroom. Meta Quest headsets and Windows PCs play together on the same wifi. Up to 6 players, plus a computer seeker if you want one. CPU dinos can fill the empty places.
+Hide-and-seek tag and races with dinosaurs, on four maps: a jungle, a volcano, a frozen valley and a giant bedroom. For Meta Quest, playing together online or on the same wifi. Up to 6 players, plus a computer seeker if you want one. CPU dinos can fill the empty places.
 
 ![The home screen](docs/home.jpg)
 
-## Download
-Get the latest version from the **Releases** page.
-
-| You have | Download | How to start |
-|---|---|---|
-| Meta Quest 2 or newer | `DinoTag.apk` | Turn on Developer Mode, install with SideQuest, then open it from Unknown Sources |
-| Windows PC (64-bit) | `DinoTag-Windows.exe` | Double-click it. Nothing to install |
-
-On Quest, look in your library under **Unknown Sources**. Quest lists every game installed outside its store there.
-
-Windows may say the app is from an unknown publisher: choose **More info**, then **Run anyway**. If the firewall asks, allow **private networks**, or others can't join your game.
+## Get it
+Dino Tag + is for Meta Quest 2 or newer. It isn't on the Meta store yet.
 
 ## Play together
-1. Put everyone on the same wifi. Guest wifi often blocks devices from finding each other.
-2. Everyone needs the same version of the game.
-3. Pick your name on the home screen.
-4. One person chooses **Host**. Everyone else chooses **Join** and picks the room.
-5. While you wait for the host, choose **Explore** to try the dinos and their moves. Tags there are just practice.
-6. The host picks how many players are in the dome, from 2 to 6. CPU dinos fill the places people don't, and step aside when a friend joins. The CPU seeker is one extra, so everyone can hide.
-7. The host picks the map too, or the **?** (Random) for a different one each round.
+Press **Play Together** on the home screen. Everyone needs the same version of the game.
+
+**Online**
+- **Find a Game** lists open games that anyone can join, and lets you start one. An open game begins by itself once it's full.
+- **Private Game** gives you a five-letter code. Friends press **Enter a Code** and type it in.
+
+**Same wifi** (the smoothest way)
+- One person presses **Host**. Everyone else presses **Join** and picks the game. Guest wifi often blocks devices from finding each other.
+
+**In the lobby**
+- **Everyone can vote** for hide and seek, a same dino race or a wild race, and for a map. Faces show who wants what, and the host has the final pick.
+- The host can also change the game from the scores, without going back to the lobby.
+- The host picks how many dinos play, from 2 to 6. CPU dinos fill the places people don't, and step aside when a friend joins. The CPU seeker is one extra, so everyone can hide.
+- **Start When Full** counts down by itself once a person is in every place.
+- While you wait, press **Explore** to try the dinos. Tags there are just practice.
+
+**Your dino name** is what other players see. Make one up, and never use your real name. Rude words and long numbers aren't allowed.
 
 ## Maps
 ![Jungle Dome, Volcano Badlands and Frozen Valley](docs/maps.jpg)
@@ -34,7 +35,7 @@ All are the same size, with about the same amount of cover. The hill, the paths 
 ![Giant Bedroom](docs/bedroom.jpg)
 
 ## Races
-The host picks a race instead of **Hide & seek** in the lobby. On your own, it's under **Solo**. CPU dinos fill the empty places.
+Pick a race instead of **Hide & Seek** in the lobby. On your own, it's under **Play Solo**. CPU dinos fill the empty places.
 - **Same dino race:** one lap, everyone is the same dino, with that dino's own gates. Raptors run through them, triceratops smash walls, T-Rexes leap through high rings and pteranodons fly.
 - **Wild race:** 3 laps through tall hoops as any dino, and you can change on the way. The slower dinos get a speed boost, so any of them can win.
 - Once someone finishes, the others have 45 seconds.
@@ -45,18 +46,24 @@ The host picks a race instead of **Hide & seek** in the lobby. On your own, it's
 Race the clock alone: a course for every dino on every map, with bronze, silver and gold times. Your best run comes back as a ghost to beat.
 
 ## New here? Dino School
-Press **Help**, then **Dino School**. Eleven tiny lessons have you run, sneak, charge, lunge, fly, hide and tag, and you can skip any of them. The first time you finish, you get enough XP for a free prize.
+Press **Help**, then **Dino School**. Eleven tiny lessons have you run, sneak, charge, lunge, fly, hide and tag, and you can skip any of them. The first time you finish, you get enough tickets for your first Dino Box.
 
-## Quests and the locker
-- **Every dino has its own quests**, three at a time and 16 in all: "Hide for 5 minutes", "Tag 20 dinos", "Crash into 15 walls". They only count while you're that dino, in rounds, races and time trials. Finish one and the next takes its place.
-- **Each dino has ten prizes to earn:** its five skins, plus hats, funny roars and a badge. All the quests can be done alone with CPU dinos.
-- Playing also earns XP, for hiding longer, catching dinos, races, medals and quests. There are 50 levels, and some of them give you a free pick of anything in the locker, menu themes included.
-- Anything you unlocked in an earlier version is still yours.
-- What you wear shows in the lobby, in races, on the winner screen and when you're a seeker. It's hidden while you hide, so it never gives you away.
-- Skins are a darker shade of your dino's own colour, so green still means hiding and red still means seeking.
-- Quests and levels are saved on each headset or PC.
+## The free Dino Pass
+- **Every dino has its own pass**, with 16 quests, three at a time: "Hide for 5 minutes", "Tag 20 dinos", "Crash into 15 walls". They count while you're that dino in the Jungle Dome, and all can be done alone with CPU dinos.
+- **Each pass earns a whole outfit:** shoes, a hat, a tail charm, a backpack and a skin, plus a badge and tickets. Once earned, all four dinos can wear it.
+- **Press a quest to play it**, or press a prize to see it on your dino.
+- **Jungle Hunt:** everything you earn in the Jungle Dome adds up, for more tickets and the Amber skin.
 
-![The skins menu](docs/skins.jpg)
+## Dino Boxes
+- Playing earns XP, and every 100 XP gives you 10 Dino Tickets. 100 tickets open a Dino Box.
+- Inside are 122 things: hats, shoes, backpacks, tail charms, skins, funny roars and menu looks. A box never gives you the same thing twice, and the game shows everything inside and the chances.
+- The epics are eight matching sets, from Golden to Neon. Wear a whole set for **Dino Power**: a trail of light behind you.
+- Tickets can't be bought.
+
+## The locker
+- Each dino wears its own outfit. It shows in the lobby, in races, on the winner screen and when you're a seeker. It's hidden while you hide, so it never gives you away.
+- In a round, green still means hiding and red still means seeking.
+- Everything is saved on your headset.
 
 ## Rules
 - **Green dinos hide, red dinos seek.** You get 15 seconds to hide, then the hunt lasts 3 minutes.
@@ -67,26 +74,17 @@ Press **Help**, then **Dino School**. Eleven tiny lessons have you run, sneak, c
 
 ![A red seeker behind a green hider](docs/dinos.jpg)
 
-## Online (a trial)
-Play with friends in other homes: one person hosts online, and the others enter the five-letter code. There are no public games and no strangers. It isn't switched on yet; when it is, it will work in this version without an update. The same wifi is always steadier.
-
 ## Can't find the game?
 - Press **Refresh** on the join screen, and check that everyone has the same version (it's on the home screen).
-- Press **Enter code** and type the code from the bottom of the host's lobby, such as `4.37`.
+- Press **Enter code** and type the code from the top of the host's lobby, such as `4.37`.
 - Use the same wifi, not a guest network. Some routers have a setting called "client isolation" or "AP isolation" that keeps devices apart. Turn it off.
-- If a Windows PC is hosting, allow Dino Tag through its firewall on **private networks**.
 
-## Updates
-From 1.7, the home screen shows an **Update** button when there's a newer version here. The game checks this page when it opens, and only downloads if you say so.
-- **Windows:** the game replaces itself and reopens.
-- **Quest:** the headset asks before installing, and may first ask you to allow installs from Dino Tag. If your headset blocks it, install the new `DinoTag.apk` the way you did the first time.
-
-## Talk to your team
-- During a round only your own side hears you, so hiders can plan in secret. Get caught and you switch to the seekers' channel. In the lobby and on the score screen everyone hears everyone.
-- **Quest:** just talk. The first time, allow the microphone when the headset asks. **PC:** hold V.
-- A speaker icon shows who is talking, above their dino and in a list on the left.
-- Turn it off or change it in Settings, or from the menu during a game.
-- Voice goes straight between players on your wifi and is never recorded. If you're all in one room, headphones or voice off avoids an echo.
+## Talk to your friends
+- **Voice starts off in every game.** Press **Voice** in the lobby to turn it on. It asks twice first, and goes off again when you leave.
+- Only people who have also turned voice on can hear you. You can mute anyone.
+- There's no voice in open games, so you never talk to strangers.
+- During a round only your own side hears you, so hiders can plan in secret. In the lobby and on the scores, everyone with voice on does.
+- Nothing is recorded. If you're all in one room, headphones or voice off avoids an echo.
 
 ## Pick your dino
 | Dino | Best at | Signature move |
@@ -99,19 +97,20 @@ From 1.7, the home screen shows an **Update** button when there's a newer versio
 A seeker's lunge or charge tags whoever it hits.
 
 ## Controls
-| | Quest | PC |
-|---|---|---|
-| Run | Left stick, or hold both grips and pump your arms | W A S D |
-| Sneak | Push the stick gently | Hold Shift |
-| Look or turn | Your head, right stick | Mouse |
-| Tag | Touch them with your claws | Left click, close up |
-| Jump | A | Space |
-| Special move | Trigger (hold for Raptor and T-Rex) | Right click (hold for Raptor and T-Rex) |
-| Fly (Pteranodon) | Raise both arms, then flap down | Hold Space |
-| Change dino (shows each ability) | B or Y | Q, E, mouse wheel, or 1 to 4 |
-| Roar | X | R |
-| Talk to your team | Just speak | Hold V |
-| Menu | Menu button | Esc |
+| | Quest |
+|---|---|
+| Run | Left stick, or hold both grips and pump your arms |
+| Sneak | Push the stick gently |
+| Look or turn | Your head, right stick |
+| Tag | Touch them with your claws |
+| Jump | A |
+| Special move | Trigger (hold for Raptor and T-Rex) |
+| Fly (Pteranodon) | Raise both arms, then flap down |
+| Change dino (shows each ability) | B or Y |
+| Roar | X |
+| Talk | Turn voice on in the lobby, then just speak |
+| Face forward again | Hold a stick in, or hold the Meta button |
+| Menu | Menu button |
 
 [Privacy](PRIVACY.md)
 

@@ -1,8 +1,8 @@
 config_version=5
 
 [application]
-config/name="Dino Tag"
-config/version="2.1"
+config/name="Dino Tag +"
+config/version="3.1"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.png"
@@ -12,7 +12,6 @@ boot_splash/show_image=false
 [audio]
 driver/enable_input=false
 driver/enable_input.android=true
-driver/enable_input.windows=true
 
 [display]
 window/size/viewport_width=1280

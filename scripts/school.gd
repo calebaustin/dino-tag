@@ -3,7 +3,8 @@ extends Node
 ## Dino School: a few short lessons you do rather than read. Runs alone in the jungle, and main feeds it nothing but time.
 signal finished
 
-const XP := 100           # the first time only: enough for level 2 and a free pick
+const XP := 100           # the first time only
+const TICKETS := 90       # with the 10 from that XP, a first Dino Box
 ## [what counts, how much, which dino, title, in a headset, with a keyboard]
 const LESSONS := [
 	["move", 8.0, 0, "RUN!", "Push the %s stick to run", "W A S D to run, mouse to look"],

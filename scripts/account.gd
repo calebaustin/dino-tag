@@ -19,12 +19,4 @@ static func heard(group: String) -> void:
 	if group not in ["CH", "TN", "AD"]:
 		return
 	Prefs.age = group
-	if not Prefs.voice_picked:
-		Prefs.voice = first_voice(true, group)
 	Prefs.save()
-
-## Voice before you've chosen for yourself: in the store version it stays off until we know you're 13 or older.
-static func first_voice(from_store: bool, group: String) -> int:
-	if from_store and group not in ["TN", "AD"]:
-		return VoiceChat.OFF
-	return VoiceChat.OPEN if OS.has_feature("android") else VoiceChat.HOLD

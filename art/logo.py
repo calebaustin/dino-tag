@@ -46,7 +46,8 @@ if KIND=='logo':
     for ch,x,z,r in (('D',-1.50,.50,-.07),('I',-.74,.57,.03),('N',.05,.55,-.03),('O',1.14,.50,.06)): letter(ch,x,z,1.38,r,lime,rim)
     T=[]
     for ch,x,z,r in (('T',-1.0,-.50,-.05),('A',.0,-.54,.03),('G',1.06,-.49,.07)): T+=letter(ch,x,z,1.5,r,org,rim,-.12)
-    cam.data.type='ORTHO'; cam.data.ortho_scale=4.7; cam.location=(-.13,-9,.60); cam.rotation_euler=(math.pi/2,0,0)
+    gold=mat('g','#ff9d10',.28,0,'#fff27a',-.35,.55); T+=letter('+',1.98,.06,1.25,.10,gold,rim,-.3)      # Dino Tag +
+    cam.data.type='ORTHO'; cam.data.ortho_scale=5.5; cam.location=(.20,-9,.60); cam.rotation_euler=(math.pi/2,0,0)
     light((-4,-5,5),(0,0,.8),620,3,'#fff0d2'); light((4,-4,2),(0,0,.6),190,3,'#bfe6ff'); light((1,4,4),(0,0,1.6),190,2,'#d9ff9a')
     S.render.film_transparent=True; S.render.resolution_x=1600; S.render.resolution_y=1400; f='logo.png'
 else:

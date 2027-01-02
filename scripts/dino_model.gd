@@ -8,7 +8,13 @@ var mat: ShaderMaterial
 var b := {}          # bone name -> index
 var at := {}         # bone name -> rest position in body space
 var badges: Array[MeshInstance3D] = []
-var gear: Node3D
+var gear: Array[Node] = []
+var charm: Node3D               # hangs from the tail
+var charm_size := 0.3
+var trail: CPUParticles3D       # DINO POWER, see Gear
+var swing := Vector2.ZERO       # which way it has swung, and how fast
+var swing_v := Vector2.ZERO
+var charm_at := Vector3.INF
 var phase := 0.0
 var roar := 0.0
 var headless := false
@@ -23,7 +29,10 @@ const STRIDE := [1.5, 1.25, 1.0, 2.3]
 
 func build(sp: int) -> void:
 	species = sp
-	gear = null
+	gear.clear()
+	charm = null
+	trail = null
+	charm_at = Vector3.INF
 	for ch in get_children():
 		remove_child(ch)
 		ch.queue_free()
@@ -166,8 +175,26 @@ func animate(delta: float, speed: float, air: bool, head_rot: Basis, lh: Vector3
 	if b.has("wingL"):
 		_wing("L", -1.0, lh, air, flapping, amt, t)
 		_wing("R", 1.0, rh, air, flapping, amt, t)
+	_dangle(delta)
 	if headless:
 		skel.set_bone_pose_scale(b["neck"], Vector3.ONE * 0.001)
+
+## A tail charm hangs straight down and swings as the tail moves.
+func _dangle(delta: float) -> void:
+	if charm == null or not charm.is_inside_tree() or delta <= 0.0:
+		return
+	var p := charm.global_position
+	var gone := p - charm_at if charm_at.is_finite() else Vector3.ZERO
+	charm_at = p
+	if gone.length() > 1.5:
+		gone = Vector3.ZERO
+	var d := minf(delta, 0.04)
+	var want := Vector2(-gone.x, -gone.z) / maxf(delta, 0.001) * 0.16
+	swing_v += ((want.limit_length(1.0) - swing) * 60.0 - swing_v * 5.0) * d
+	swing = (swing + swing_v * d).limit_length(1.2)
+	var down := Vector3(swing.x, -1.0, swing.y).normalized()
+	var fwd := (global_basis.z - down * global_basis.z.dot(down)).normalized()
+	charm.global_basis = Basis(fwd.cross(down), -down, fwd).orthonormalized().scaled(Vector3.ONE * global_basis.get_scale().x)
 
 ## Bends a leg so its foot stays on the ground while the body drops. Gives the hip and knee turns.
 func _plant(hip: String, knee: String, foot: String) -> Array:

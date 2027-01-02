@@ -6,8 +6,8 @@ extends Node
 
 const PORT := 47771            # hosts listen here
 const EAR := 47772             # searchers listen here, so a host can call out to them
-const PROTO := 6               # raise this when versions can no longer play together
-const OLDER := [2, 3, 4, 5]
+const PROTO := 8               # raise this when versions can no longer play together
+const OLDER := [2, 3, 4, 5, 6, 7]
 const PACE := 700.0            # addresses asked per second; a big burst gets dropped by wifi
 var udp: PacketPeerUDP
 var hosting := false

@@ -366,6 +366,6 @@ func keep(t: float) -> Array:
 			if f:
 				f.store_buffer(tape.to_byte_array())
 	Prefs.medals[k] = maxi(had, medal)
-	Prefs.xp += xp
+	Skins.gain(xp)
 	Prefs.save()
 	return [medal > had, medal, best, xp]

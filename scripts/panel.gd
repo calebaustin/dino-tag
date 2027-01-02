@@ -75,6 +75,10 @@ func _process(_d: float) -> void:
 		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func clear() -> void:
+	over = null
+	bars = []
+	moving = []
+	filling = []
 	for c in root.get_children():
 		root.remove_child(c)
 		c.queue_free()
@@ -94,6 +98,11 @@ func hit(from: Vector3, dir: Vector3) -> Vector2:
 	return u * Vector2(px)
 
 func button_at(p: Vector2) -> Button:
+	if over:       # the tour is talking: only its own buttons, and the one it's about
+		for b in over.find_children("*", "Button", true, false) + pressable:
+			if is_instance_valid(b) and b.get_global_rect().has_point(p):
+				return b
+		return null
 	for b in root.find_children("*", "Button", true, false):
 		if b.get_global_rect().has_point(p) and b.visible:
 			return b
@@ -224,7 +233,7 @@ func text(s: String, r: Rect2, fs: int, col := Color.WHITE, al := HORIZONTAL_ALI
 	l.add_theme_color_override("font_outline_color", INK)
 	l.add_theme_constant_override("outline_size", 9)
 	if big:
-		while fs > 16 and heading().get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 8.0 - fs * 0.3:
+		while fs > 14 and heading().get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 8.0 - fs * 0.3:
 			fs -= 1
 		l.add_theme_font_size_override("font_size", fs)
 		l.add_theme_constant_override("outline_size", clampi(int(fs * 0.3), 9, 24))
@@ -243,11 +252,11 @@ static func heading(k := 0.0) -> Font:
 		fonts[k] = Geo.heading() if k == 0.0 else Geo.heading(k)
 	return fonts[k]
 
-const ICONS := {"school": "medal", "school_play": "play", "school_skip": "explore", "set_sound": "call", "host": "host", "online_host": "host", "join": "join", "solo": "solo", "trials": "trials", "quests": "quests", "quests_no": "back", "road": "road", "prize_ok": "play", "trial_list": "trials", "online": "online", "skins": "skins",
-	"rules": "rules", "options": "options", "settings": "options", "quit": "leave", "leave": "leave", "home": "back", "trial_home": "back", "skins_no": "back", "maps_no": "back", "cancel": "back", "update_no": "back",
+const ICONS := {"school": "medal", "school_play": "play", "school_skip": "explore", "set_sound": "call", "host": "host", "online_host": "lock", "join": "join", "friends": "join", "runs": "seek", "open_host": "host", "open_more": "play", "tour": "explore", "recentre": "refresh", "auto": "play", "voice_ask": "voice", "voice_sure": "check", "voice_on": "voice", "voice_off": "voice", "voice_back": "back", "mic": "voice", "solo": "solo", "trials": "trials", "quests": "quests", "quests_no": "back", "road": "road", "prize_ok": "play", "goals_ok": "play", "first_play": "play", "trial_list": "trials", "online": "online", "skins": "skins",
+	"rules": "rules", "options": "options", "settings": "options", "quit": "leave", "leave": "leave", "home": "back", "trial_home": "back", "skins_no": "back", "maps_no": "back", "cancel": "back", "box_no": "back",
 	"start": "play", "start_solo": "play", "close": "play", "trial_go": "play", "again": "refresh", "trial_again": "refresh", "solo_hide": "hide", "solo_seek": "seek", "maps": "maps", "explore": "explore",
-	"code": "code", "online_code": "code", "refresh": "refresh", "cpu": "cpu", "voice": "voice", "set_voice": "voice", "name": "name", "game": "game", "race_dino": "solo",
-	"update": "update", "update_go": "update", "update_in": "update", "surprise": "surprise", "skin_get": "skins", "item_get": "skins", "name_done": "check", "code_go": "join", "let_go": "join"}
+	"code": "code", "online_code": "code", "refresh": "refresh", "cpu": "cpu", "voice": "voice", "name": "name", "game": "game", "race_dino": "solo",
+	"surprise": "surprise", "box": "box", "box_open": "box", "box_try": "skins", "box_done": "check", "inside": "seek", "name_done": "check", "code_go": "join", "let_go": "join"}
 const BACKS := ["BACK", "HOME", "CANCEL", "LATER"]
 
 ## tall: the picture goes on top and the words underneath.
@@ -291,30 +300,125 @@ func button(id: String, s: String, r: Rect2, main_one := false, fs := 42, tall :
 	root.add_child(b)
 	return b
 
-## A quick grow when a new page opens.
+## A quick grow when the menu comes round to you.
 func pop() -> void:
 	scale = Vector3.ONE * 0.93
 	create_tween().tween_property(self, "scale", Vector3.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
+# ---------------------------------------------------------------- moving parts
+
+var moving := []               # [control, resting height, how solid, delay]
+var filling := []
+var bars := []                 # [bar, its full width], noted down as they're drawn
+var came := 99.0
+var idle := 0.0
+var poked: Button              # the button that was just pressed
+var over: Control              # the tour, on top of the page
+var pressable := []            # what can still be pressed under it
+
+## A new page's pieces slide up into place from the top down, and its bars fill.
+func arrive() -> void:
+	came = 0.0
+	idle = 0.0
+	poked = null
+	moving = []
+	for c in root.get_children():
+		if c is Control and not (c.size.x > 900.0 and c.size.y > 500.0):
+			moving.append([c, c.position.y, c.modulate.a, clampf(c.position.y / 1000.0, 0.0, 1.0) * 0.14])
+	filling = bars.duplicate()
+	tick(0.0)
+
+## Jumps to the end: tests and pictures don't wait.
+func settle() -> void:
+	came = 99.0
+	tick(0.0)
+
+func settled() -> bool:
+	return moving.is_empty() and filling.is_empty()
+
+## The same page again: only the button you pressed gives a bounce.
+func bounce(id: String) -> void:
+	for b in root.find_children("*", "Button", true, false):
+		if b.get_meta("id") == id:
+			poked = b
+			came = 0.0
+
+func tick(d: float) -> void:
+	came += d
+	idle += d
+	if not settled():
+		for k in moving:
+			if is_instance_valid(k[0]):
+				var e := 1.0 - pow(1.0 - clampf((came - k[3]) / 0.2, 0.0, 1.0), 3.0)
+				k[0].position.y = k[1] + 36.0 * (1.0 - e)
+				k[0].modulate.a = k[2] * e
+		for b in filling:
+			if is_instance_valid(b[0]):
+				b[0].size.x = lerpf(minf(b[0].size.y, b[1]), b[1], 1.0 - pow(1.0 - clampf((came - 0.15) / 0.45, 0.0, 1.0), 3.0))
+		if came > 0.35:
+			moving = []
+		if came > 0.62:
+			filling = []
+		redraw()
+	elif is_instance_valid(poked):
+		var k := clampf(came / 0.3, 0.0, 1.0)
+		poked.scale = Vector2.ONE * ((1.045 if lit == poked else 1.0) - 0.1 * exp(-5.0 * k) * cos(k * 9.0) * (1.0 - k))
+		if k >= 1.0:
+			poked = null
+		redraw()
+
+## Every few seconds the big button asks to be pressed.
+func beckon(id: String) -> void:
+	var k := fmod(idle, 4.0) - 3.4
+	if k <= 0.0 or over:
+		return
+	for b in root.find_children("*", "Button", true, false):
+		if b.get_meta("id") == id and b != lit:
+			b.scale = Vector2.ONE * (1.0 + 0.045 * sin(k / 0.6 * PI))
+			redraw()
+
+func lay_over(live: Array) -> void:
+	over = Control.new()
+	over.size = root.size
+	over.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(over)
+	pressable = live
+	highlight(null)
+
+func lift_over() -> void:
+	if over:
+		root.remove_child(over)
+		over.queue_free()
+		over = null
+		redraw()
+
 var lit: Button
+var lit_id := ""
+## True when you've just pointed at something new.
 func highlight(b: Button) -> bool:
 	if is_instance_valid(lit) and lit == b:
 		return false
+	var id: String = b.get_meta("id") if b else ""
+	var new := id != lit_id
+	lit_id = id
 	if is_instance_valid(lit):
 		_glow(lit, false)
 	lit = b
 	if b:
 		_glow(b, true)
 	redraw()
-	return b != null
+	return b != null and new
 
-## The button you're pointing at swells and brightens.
+## The button you're pointing at swells, brightens and gets a white edge.
 func _glow(b: Button, on: bool) -> void:
 	b.scale = Vector2.ONE * (1.045 if on else 1.0)
 	b.z_index = 0
 	var c: Color = b.get_meta("col")
 	var f: Panel = b.get_meta("face")
-	(f.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = c.lightened(0.24) if on else c
+	var s: StyleBoxFlat = f.get_theme_stylebox("panel")
+	s.bg_color = c.lightened(0.24) if on else c
+	s.border_color = Color.WHITE
+	s.set_border_width_all(5 if on else 0)
 
 func picture(path: String, r: Rect2, on: Control = null, tint := Color.WHITE) -> void:
 	if not ResourceLoader.exists(path):

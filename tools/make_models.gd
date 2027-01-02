@@ -12,7 +12,7 @@ func _init() -> void:
 			continue
 		_world(w[1], w[2])
 	if only.is_empty() or "gear" in only:
-		for n in ["party", "crown", "goggles", "scarf", "tophat", "bowtie", "phones", "cap", "propeller"]:
+		for n in Array(DirAccess.get_files_at(IN)).filter(func(x): return x.begins_with("gear_") and x.ends_with(".json")).map(func(x): return x.trim_prefix("gear_").trim_suffix(".json")):
 			_gear(n)
 	var no := FastNoiseLite.new()
 	no.frequency = 0.045

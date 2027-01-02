@@ -6,6 +6,8 @@ signal menu_pressed
 signal clicked(from: Vector3, dir: Vector3)
 signal cycle(step: int)
 signal roared
+signal faced                  # asked to face forward again
+signal go_on                  # A or Space while a menu is open
 
 var dino: Dino
 var vr := false
@@ -187,11 +189,25 @@ func _button(b: String, i: int) -> void:
 		"ax_button":
 			if i == 0:
 				roared.emit()
+			elif menu_open:
+				go_on.emit()
 			elif dino and not menu_open and can_move:
 				dino.aim = look()
 				dino.jump()
 		"menu_button": menu_pressed.emit()
-		"primary_click": calibrate()
+
+var press_t := 0.0
+## Holding a stick in for half a second does the same as the Meta button.
+func _sticks_in(delta: float) -> void:
+	if vr and not is_away and (hands[0].is_button_pressed("primary_click") or hands[1].is_button_pressed("primary_click")):
+		if press_t >= 0.0:
+			press_t += delta
+			if press_t > 0.5:
+				press_t = -1.0
+				buzz(0.4, 0.1)
+				faced.emit()
+	else:
+		press_t = 0.0
 
 func calibrate() -> void:
 	if vr:
@@ -239,7 +255,9 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
 			KEY_SPACE:
-				if dino and not menu_open and can_move:
+				if menu_open:
+					go_on.emit()
+				elif dino and can_move:
 					dino.aim = look()
 					dino.jump()
 			KEY_E: cycle.emit(1)
@@ -293,6 +311,7 @@ func _process(delta: float) -> void:
 		if off.length() < 1.5 and off.length() > 0.0005:
 			dino.move_and_collide(off)
 	_turn(delta)
+	_sticks_in(delta)
 	if not autoplay:
 		dino.wish = _wish(delta) if can_move and not is_away else Vector3.ZERO
 		dino.aim = look()

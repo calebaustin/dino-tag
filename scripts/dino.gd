@@ -128,8 +128,8 @@ func _init() -> void:
 	holo.visible = false
 	add_child(holo)
 
-var skins := [0, 0, 0, 0, 0, 0, 0]      # see Skins.look
-var gear_on := 0
+var skins := Skins.clean([])      # see Skins.look
+var gear_on := []
 var puff := 0.0                  # how hard it has been running
 var puff_t := 0.0
 
@@ -143,7 +143,7 @@ func set_species(s: int, effect := true) -> void:
 	model.build(s)
 	model.set_badge(badge_mat)
 	model.set_skin(skins[s])
-	gear_on = 0
+	gear_on = []
 	model.headless = first_person
 	model.visible = not first_person or s == Species.PTERA   # flyers see their own wings
 	model.position.z = 0.0
@@ -163,12 +163,13 @@ func wear(all: Array) -> void:
 			model.set_skin(skins[species])
 			_dress()
 
-## Hats come off while you hide, so they never give anyone away.
+## Outfits come off while you hide, so they never give anyone away.
 func _dress() -> void:
-	var k: int = skins[4] if not in_round or seeker else 0
-	if k != gear_on:
-		gear_on = k
-		Gear.put(model, k)
+	var k := Skins.outfit(skins, species) if not in_round or seeker else [0, 0, 0, 0]
+	var power := Skins.full_set(skins[species], k)
+	if k + [power] != gear_on:
+		gear_on = k + [power]
+		Gear.put(model, k, power)
 
 func set_team(is_seeker: bool, playing: bool) -> void:
 	seeker = is_seeker

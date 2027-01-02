@@ -1,6 +1,6 @@
 class_name VoiceChat
 extends Node
-## Team voice over the local wifi. The microphone is only on during a wifi game, and nothing is ever saved.
+## Talking to the people you play with. Off until you say yes twice, and off again when you leave. Nothing is ever saved.
 ## Speech goes out as 16 kHz mono, one byte a sample, in 40 ms pieces. Who gets it is decided in main.gd.
 
 signal spoke(piece: PackedByteArray)      # a piece of your own speech, ready to send
@@ -8,7 +8,8 @@ const RATE := 16000
 const PIECE := 640
 enum { OFF, OPEN, HOLD }                  # Prefs.voice: silent both ways, open microphone, hold a key to talk
 
-var mic_on := false
+var mic_on := false           # voice is on, so you can hear
+var live := false             # and your microphone is running
 var trouble := ""             # why the microphone isn't working, for the lobby
 var held := false             # the talk key is down
 var sending := false
@@ -53,28 +54,32 @@ func _ready() -> void:
 	get_tree().on_request_permissions_result.connect(func(what: String, ok: bool):
 		if what.ends_with("RECORD_AUDIO"):
 			trouble = "" if ok else "microphone not allowed"
-			if ok and mic_on:
+			if ok and live:
 				_open())
 
-## Called every frame with whether we are in a wifi game with voice switched on.
-func listen(on: bool) -> void:
-	if on == mic_on:
+## Called every frame with whether voice is on, and whether your own microphone is too.
+func listen(on: bool, talk := true) -> void:
+	if on != mic_on:
+		mic_on = on
+		for id in talkers.keys():
+			_drop(id)
+	if (on and talk) == live:
 		return
-	mic_on = on
+	live = on and talk
 	trouble = ""
-	if on:
+	if live:
 		if fake.is_empty():
 			_open()
 	else:
 		sending = false
+		hang = 0.0
 		pile.clear()
-		for id in talkers.keys():
-			_drop(id)
+		before = PackedByteArray()
 		if fake.is_empty() and has_mic():
 			AudioServer.set_input_device_active(false)
 
 static func has_mic() -> bool:
-	return OS.has_feature("android") or OS.has_feature("windows")
+	return OS.has_feature("android")
 
 func _open() -> void:
 	if not has_mic():
@@ -87,7 +92,7 @@ func _open() -> void:
 
 func _process(delta: float) -> void:
 	hang = maxf(0.0, hang - delta)
-	if not mic_on:
+	if not live:
 		return
 	var rate := float(RATE)
 	var got := PackedVector2Array()
@@ -178,11 +183,3 @@ func talking(id: int) -> bool:
 
 func anyone() -> bool:
 	return talkers.keys().any(talking)
-
-## For the lobby and settings.
-func status() -> String:
-	if Prefs.voice == OFF:
-		return "off"
-	if trouble != "":
-		return trouble
-	return "hold V to talk" if Prefs.voice == HOLD else "microphone on"

@@ -14,3 +14,5 @@ art/out/
 # store listing drafts and the store build stay on this Mac
 store/
 Sound samples/
+# where online games meet: goes in the app, not in the public code
+/place.txt

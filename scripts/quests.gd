@@ -1,16 +1,19 @@
 class_name Quests
 extends RefCounted
-## Every dino has its own quests, three at a time, and a road of ten prizes for finishing them. Quests only count while you are that dino.
+## The Dino Pass: free, for the Jungle Dome. Every dino has its own quests, three at a time, and a trail of ten prizes for finishing them:
+## an outfit and a skin that all four dinos can then wear, a badge, and tickets. Quests only count while you are that dino, in the Jungle Dome.
+const MAP := 0          # Land.JUNGLE. Other courses get passes of their own
+const DROP := 25        # tickets instead of a prize you already have
 const ACTIVE := 3
 const XP := 25
 ## Quests finished to earn each of the ten prizes.
 const STEPS := [1, 2, 3, 5, 6, 8, 10, 12, 14, 16]
 ## The prizes, in order: which locker shelf, and which one on it.
 const ROADS := [
-	[["skins", 1], ["wear", 3], ["skins", 3], ["call", 2], ["skins", 5], ["wear", 7], ["skins", 2], ["call", 8], ["badge", 2], ["skins", 4]],
-	[["skins", 2], ["wear", 1], ["skins", 5], ["call", 5], ["skins", 1], ["wear", 4], ["skins", 3], ["call", 1], ["badge", 4], ["skins", 4]],
-	[["skins", 3], ["wear", 8], ["skins", 2], ["call", 6], ["skins", 1], ["wear", 6], ["skins", 5], ["call", 7], ["badge", 1], ["skins", 4]],
-	[["skins", 5], ["wear", 5], ["skins", 1], ["call", 4], ["skins", 3], ["wear", 2], ["skins", 2], ["call", 3], ["badge", 5], ["skins", 4]]]
+	[["shoes", 5], ["tickets", 10], ["wear", 9], ["tickets", 20], ["charm", 5], ["tickets", 30], ["pack", 5], ["badge", 2], ["tickets", 40], ["skins", 6]],
+	[["shoes", 6], ["tickets", 10], ["wear", 10], ["tickets", 20], ["charm", 6], ["tickets", 30], ["pack", 6], ["badge", 4], ["tickets", 40], ["skins", 7]],
+	[["shoes", 7], ["tickets", 10], ["wear", 11], ["tickets", 20], ["charm", 7], ["tickets", 30], ["pack", 7], ["badge", 1], ["tickets", 40], ["skins", 8]],
+	[["shoes", 8], ["tickets", 10], ["wear", 12], ["tickets", 20], ["charm", 8], ["tickets", 30], ["pack", 8], ["badge", 5], ["tickets", 40], ["skins", 9]]]
 ## What to do, how many, and what counts. "best_" is the most in one go; everything else adds up over as many games as it takes.
 ## All of them can be done alone with computer dinos.
 const ALL := [
@@ -60,8 +63,20 @@ static func earned(sp: int) -> int:
 	var n := done(sp)
 	return STEPS.filter(func(s): return n >= s).size()
 
-static func all_earned() -> int:
-	return earned(0) + earned(1) + earned(2) + earned(3)
+## Hands over every prize this dino has reached and not been given yet. If you have it already, you get tickets instead.
+static func pay(sp: int) -> Array:
+	var out := []
+	while Prefs.paid[sp] < earned(sp):
+		var x: Array = ROADS[sp][Prefs.paid[sp]]
+		Prefs.paid[sp] += 1
+		if x[0] != "tickets" and owns(sp, x):
+			x = ["tickets", DROP]
+		if x[0] == "tickets":
+			Prefs.tickets += x[1]
+		else:
+			Skins.give(x[0], x[1])
+		out.append(x)
+	return out
 
 ## Something happened while you were this dino. Gives back what it finished: {quests: [their names], prizes: [[shelf, which]], xp}
 static func event(sp: int, what: String, amount := 1) -> Dictionary:
@@ -69,7 +84,6 @@ static func event(sp: int, what: String, amount := 1) -> Dictionary:
 	if sp < 0 or sp > 3 or amount <= 0:
 		return out
 	var b := book(sp)
-	var were := earned(sp)
 	for i in range(b.now.size() - 1, -1, -1):
 		var q: Array = ALL[sp][b.now[i][0]]
 		if q[2] != what:
@@ -83,46 +97,49 @@ static func event(sp: int, what: String, amount := 1) -> Dictionary:
 			if n >= 0:       # the next one takes its place, starting from nothing
 				b.seen.append(n)
 				b.now.insert(i, [n, 0])
-	for x in ROADS[sp].slice(were, earned(sp)):
-		if not owns(sp, x):       # if you'd already picked it, you get a free pick instead: see Skins.ready
-			give(sp, x)
-			out.prizes.append(x)
-		else:
-			out.prizes.append(["pick", 0])
-	Prefs.xp += out.xp
+	out.prizes = pay(sp)
+	Skins.gain(out.xp)
 	return out
 
-static func owns(sp: int, x: Array) -> bool:
-	return Skins.owned(sp, x[1]) if x[0] == "skins" else Skins.has(x[0], x[1])
+## The Jungle Hunt: the last thing on the pass, and something to go for once the quests run out. Everything you earn in the Jungle Dome counts, as any dino.
+const HUNT := 12000                 # XP
+const HUNTS := [20, 40, 60, 80, 100]        # how far through, in hundredths, for each prize
+const HUNTED := [["tickets", 100], ["tickets", 100], ["tickets", 100], ["tickets", 100], ["skins", Skins.AMBER]]
+static var hunt_news := []          # prizes nobody has been shown yet
 
-static func give(sp: int, x: Array) -> void:
-	if x[0] == "skins":
-		Prefs.skins[sp] |= 1 << int(x[1])
-	else:
-		Prefs.have[x[0]] = int(Prefs.have[x[0]]) | 1 << int(x[1])
+static func pay_hunt() -> void:
+	while Prefs.hunted < HUNTS.size() and Prefs.hunt * 100 >= HUNT * int(HUNTS[Prefs.hunted]):
+		var x: Array = HUNTED[Prefs.hunted]
+		Prefs.hunted += 1
+		if x[0] == "tickets":
+			Prefs.tickets += x[1]
+		else:
+			Skins.give(x[0], x[1])
+		hunt_news.append(x)
+
+## The game a quest is done in, so its button can start one: "hide", "seek", "race" or "trial"
+static func way(what: String) -> String:
+	return "race" if what in ["gate", "race", "racewin"] else "trial" if what in ["trial", "medal"] else "seek" if what in ["tag", "best_tags", "ramtag", "lunge", "charge", "crash", "bump"] else "hide"
+
+static func owns(sp: int, x: Array) -> bool:
+	return x[0] == "tickets" or Skins.has(x[0], x[1], sp)
 
 static func wearing(sp: int, x: Array) -> bool:
-	return (Prefs.worn[sp] if x[0] == "skins" else Prefs.use.get(x[0], -1)) == x[1]
+	return x[0] != "tickets" and Skins.wearing(sp, x[0]) == x[1]
 
 ## Puts it on, or takes it off if it's on already.
 static func wear(sp: int, x: Array) -> void:
-	if not owns(sp, x):
-		return
-	var k: int = 0 if wearing(sp, x) else x[1]
-	if x[0] == "skins":
-		Prefs.worn[sp] = k
-	else:
-		Prefs.use[x[0]] = k
-	Prefs.save()
+	if x[0] != "tickets" and owns(sp, x):
+		Skins.put_on(sp, x[0], 0 if wearing(sp, x) else x[1])
 
 static func title(x: Array) -> String:
-	return "FREE PICK" if x[0] == "pick" else Skins.NAMES[x[1]] if x[0] == "skins" else Skins.KINDS[x[0]][x[1]]
+	return "%d TICKETS" % x[1] if x[0] == "tickets" else Skins.name_of(x[0], x[1])
 
-## Whose road a locker item is on, and how far along: [dino, place], or [] if it only comes from a free pick.
-static func where(sp: int, x: Array) -> Array:
-	for d in ([sp] if x[0] == "skins" else range(4)):
+## Whose pass a locker item is on, and how far along: [dino, place], or [] if it comes from boxes.
+static func where(x: Array) -> Array:
+	for d in 4:
 		for i in 10:
-			if ROADS[d][i] == x:
+			if x[0] != "tickets" and ROADS[d][i] == x:
 				return [d, i]
 	return []
 
